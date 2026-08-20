@@ -34,7 +34,7 @@
   var tabs = document.getElementById('tabs');
   // The rail follows the popup's order, with the redirector first: it is the
   // only feature that needs real configuration.
-  var ORDER = ['redirector', 'xAds', 'youtube', 'blurPanels', 'cleantab'];
+  var ORDER = ['redirector', 'xAds', 'blurPanels', 'cleantab'];
 
   function select(ns) {
     document.querySelectorAll('.pane').forEach(function (pane) {
@@ -228,35 +228,6 @@
 
   xLabels.addEventListener('input', saveX);
   xSelectors.addEventListener('input', saveX);
-
-  // --------------------------------------------------------------- youtube
-
-  var ytChecks = ['playerBtn', 'thumbBtn', 'saveBtn', 'removeBtn'];
-  var ytLabelKeys = ['watchLater', 'save', 'remove'];
-
-  function ytEl(id) { return document.getElementById(id); }
-
-  var saveYouTube = debounce(function () {
-    var patch = { labels: {} };
-    ytChecks.forEach(function (key) { patch[key] = ytEl('yt-' + key).checked; });
-    ytLabelKeys.forEach(function (key) {
-      patch.labels[key] = linesToList(ytEl('yt-lbl-' + key).value);
-    });
-    UEStore.set('youtube', patch).then(function () { say('Saved'); });
-  }, 350);
-
-  UEStore.get('youtube').then(function (value) {
-    ytChecks.forEach(function (key) {
-      var el = ytEl('yt-' + key);
-      el.checked = !!value[key];
-      el.addEventListener('change', saveYouTube);
-    });
-    ytLabelKeys.forEach(function (key) {
-      var el = ytEl('yt-lbl-' + key);
-      el.value = listToLines(value.labels[key]);
-      el.addEventListener('input', saveYouTube);
-    });
-  });
 
   // ----------------------------------------------------------- blur panels
 

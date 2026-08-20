@@ -1,6 +1,6 @@
 # Utility Extension
 
-Five personal browser tweaks in one Chrome extension, each with its own on/off
+Four personal browser tweaks in one Chrome extension, each with its own on/off
 switch.
 
 | Feature | Where | What it does |
@@ -8,7 +8,6 @@ switch.
 | Hide X promoted posts | x.com, twitter.com | Removes sponsored posts from the timeline |
 | Clean new tab | New tab page | Blank page with your own wallpaper |
 | URL redirector | Sites you name | Rewrites URLs using rules you write |
-| YouTube shortcuts | youtube.com | One-click Watch later, save, and remove buttons |
 | Blur AI side panels | chatgpt.com, claude.ai, perplexity.ai | Blurs the chat sidebar until you hover it |
 
 ## Install
@@ -68,15 +67,12 @@ arrival.
 
 ## Keeping it working
 
-Three features depend on markup owned by someone else. Each one puts the fragile
+Two features depend on markup owned by someone else. Each one puts the fragile
 part in settings so a break is a settings edit rather than a code change.
 
 - **X** detects `[data-testid="placementTracking"]` plus exact label text
   (`Ad`, `Promoted`, `Sponsored`). If X changes its markup, paste a selector
   into **Extra CSS selectors**.
-- **YouTube** drives YouTube's own three-dot menus - no API key, no OAuth, and
-  your session is reused as-is. The menu wording it looks for is editable, which
-  is also how you make it work in a non-English interface.
 - **Blur panels** finds the sidebar by shape (tall, narrow, pinned to an edge)
   rather than by class name, because these sites ship obfuscated markup. A
   selector box per site overrides it.
@@ -88,9 +84,9 @@ npm install
 npm test
 ```
 
-Six suites: URL matching, settings merge, redirector rule resolution including
-the loop guards, and DOM-level tests of the X, blur, and YouTube content scripts
-against realistic markup (jsdom). `npm install` is only for the tests - the
+Five suites: URL matching, settings merge, redirector rule resolution including
+the loop guards, and DOM-level tests of the X and blur content scripts against
+realistic markup (jsdom). `npm install` is only for the tests - the
 extension itself has no dependencies and no build step.
 
 Loading the extension into Chrome from the command line is not possible to

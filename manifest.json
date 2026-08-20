@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Utility Extension",
   "version": "1.1.0",
-  "description": "Personal browser tweaks in one place: hide X promoted posts, a clean new tab, user-defined URL redirects, YouTube shortcuts, and blurred AI side panels.",
+  "description": "Personal browser tweaks in one place: hide X promoted posts, a clean new tab, user-defined URL redirects, and blurred AI side panels.",
   "permissions": [
     "storage",
     "unlimitedStorage",
@@ -46,12 +46,6 @@
       "js": ["lib/defaults.js", "lib/storage.js", "lib/dom.js", "features/blur-panels/content.js"],
       "css": ["features/blur-panels/styles.css"],
       "run_at": "document_start"
-    },
-    {
-      "matches": ["*://*.youtube.com/*"],
-      "js": ["lib/defaults.js", "lib/storage.js", "lib/dom.js", "features/youtube/content.js"],
-      "css": ["features/youtube/styles.css"],
-      "run_at": "document_idle"
     }
   ]
 }
