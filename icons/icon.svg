@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <mask id="knobGap">
+    <rect x="0" y="0" width="128" height="128" fill="#fff"/>
+    <circle cx="88" cy="44" r="27" fill="#000"/>
+    <circle cx="44" cy="84" r="27" fill="#000"/>
+  </mask>
+  <g fill="none" stroke="#1F2126" stroke-width="14" stroke-linecap="round" mask="url(#knobGap)">
+    <line x1="17" y1="44" x2="111" y2="44"/>
+    <line x1="17" y1="84" x2="111" y2="84"/>
+  </g>
+  <circle cx="88" cy="44" r="18" fill="#1F2126"/>
+  <circle cx="44" cy="84" r="18" fill="#1F2126"/>
+</svg>

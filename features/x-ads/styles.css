@@ -1,0 +1,5 @@
+/* Promoted posts are hidden with a class, never removed from the DOM:
+   React re-inserts detached nodes and the timeline flickers. */
+.ue-x-hidden {
+  display: none !important;
+}

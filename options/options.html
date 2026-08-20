@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Utility Extension settings</title>
+  <link rel="stylesheet" href="options.css">
+</head>
+
+<body>
+  <div class="shell">
+    <nav id="tabs" aria-label="Sections"></nav>
+
+    <main>
+      <!-- ------------------------------------------------ redirector -->
+      <section id="pane-redirector" class="pane">
+        <header class="pane-head">
+          <div>
+            <h2>URL redirector</h2>
+            <p class="sub">Rewrites a URL as it loads, using rules you write. No rules ship with the
+              extension - the list below starts empty and stays entirely yours.</p>
+          </div>
+          <label class="switch"><input type="checkbox" data-toggle="redirector"><span class="track"></span></label>
+        </header>
+
+        <div class="rules" id="rules"></div>
+
+        <div class="row-actions">
+          <button id="add-rule" class="btn">Add rule</button>
+          <button id="add-example" class="btn ghost">Add Medium &rarr; Freedium example</button>
+        </div>
+
+        <div class="field" style="margin-top: 26px;">
+          <label class="check"><input type="checkbox" id="follow-wrappers"> Follow link wrappers</label>
+          <p class="hint">Gmail, Outlook, Facebook and Reddit rewrite outbound links to point at their own
+            tracker first, and that tracker answers with a redirect - so a rule never sees the real
+            destination and quietly does nothing. With this on, the destination is read out of the wrapper
+            before the rules run, and links clicked in Gmail behave the same as links you paste yourself.</p>
+        </div>
+
+        <div class="help">
+          <h3>Placeholders</h3>
+          <dl>
+            <dt><code>{url}</code></dt><dd>the whole original URL, query string included</dd>
+            <dt><code>{url_encoded}</code></dt><dd>percent-encoded, for <code>?u=</code> style targets</dd>
+            <dt><code>{url_noscheme}</code></dt><dd>original URL without <code>https://</code></dd>
+            <dt><code>{host}</code> <code>{path}</code> <code>{path_query}</code></dt><dd>individual parts</dd>
+          </dl>
+          <h3>Match patterns</h3>
+          <p><code>*://example.com/*</code> any scheme &middot; <code>*://*.example.com/*</code> subdomains
+            &middot; <code>https://example.com/@*</code> wildcard inside the path &middot;
+            <code>example.com</code> shorthand for the first form. A leading <code>www.</code> is ignored.</p>
+          <p><strong>Min path segments</strong> stops section and home pages from redirecting: an article
+            like <code>/@author/slug</code> has 2.</p>
+          <p>With the toggle above off, rules still apply when you <strong>reload</strong> a page, so you can
+            keep them switched off and redirect on demand.</p>
+        </div>
+      </section>
+
+      <!-- ------------------------------------------------ x ads -->
+      <section id="pane-xAds" class="pane">
+        <header class="pane-head">
+          <div>
+            <h2>Hide X promoted posts</h2>
+            <p class="sub">Promoted posts are hidden from the timeline on x.com and twitter.com.</p>
+          </div>
+          <label class="switch"><input type="checkbox" data-toggle="xAds"><span class="track"></span></label>
+        </header>
+
+        <div class="field">
+          <label for="x-labels">Label text that marks a post as promoted</label>
+          <p class="hint">One per line. Matched exactly, so a post that merely contains the word is left alone.</p>
+          <textarea id="x-labels" rows="4" spellcheck="false"></textarea>
+        </div>
+
+        <div class="field">
+          <label for="x-selectors">Extra CSS selectors</label>
+          <p class="hint">One per line. Use this when X changes its markup: paste a selector for the ad
+            element and it is hidden alongside the built-in detection, no code change needed.</p>
+          <textarea id="x-selectors" rows="4" spellcheck="false"
+            placeholder="[data-testid=&quot;placementTracking&quot;]"></textarea>
+        </div>
+      </section>
+
+      <!-- ------------------------------------------------ youtube -->
+      <section id="pane-youtube" class="pane">
+        <header class="pane-head">
+          <div>
+            <h2>YouTube shortcuts</h2>
+            <p class="sub">Adds buttons that drive YouTube's own menus, so no sign-in or API key is involved.</p>
+          </div>
+          <label class="switch"><input type="checkbox" data-toggle="youtube"><span class="track"></span></label>
+        </header>
+
+        <div class="field">
+          <label>Buttons</label>
+          <label class="check"><input type="checkbox" id="yt-playerBtn"> Watch later button in the player controls</label>
+          <label class="check"><input type="checkbox" id="yt-thumbBtn"> Watch later button on video thumbnails</label>
+          <label class="check"><input type="checkbox" id="yt-saveBtn"> Save-to-playlist button</label>
+          <label class="check"><input type="checkbox" id="yt-removeBtn"> Remove button on playlist rows</label>
+        </div>
+
+        <div class="field">
+          <label>Menu wording</label>
+          <p class="hint">The buttons look for these entries in YouTube's menus. If YouTube rewords something,
+            or you use a non-English interface, fix it here rather than in the code. One per line; the first
+            match wins, and matching is by prefix.</p>
+          <div class="grid3">
+            <div>
+              <label class="small" for="yt-lbl-watchLater">Watch later</label>
+              <textarea id="yt-lbl-watchLater" rows="3" spellcheck="false"></textarea>
+            </div>
+            <div>
+              <label class="small" for="yt-lbl-save">Save to playlist</label>
+              <textarea id="yt-lbl-save" rows="3" spellcheck="false"></textarea>
+            </div>
+            <div>
+              <label class="small" for="yt-lbl-remove">Remove from playlist</label>
+              <textarea id="yt-lbl-remove" rows="3" spellcheck="false"></textarea>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ------------------------------------------------ blur panels -->
+      <section id="pane-blurPanels" class="pane">
+        <header class="pane-head">
+          <div>
+            <h2>Blur AI side panels</h2>
+            <p class="sub">Blurs the conversation sidebar on ChatGPT, Claude and Perplexity.</p>
+          </div>
+          <label class="switch"><input type="checkbox" data-toggle="blurPanels"><span class="track"></span></label>
+        </header>
+
+        <div class="field">
+          <label for="blur-radius">Blur radius <span id="blur-radius-value" class="value"></span></label>
+          <input type="range" id="blur-radius" min="1" max="20" step="1">
+        </div>
+
+        <div class="field">
+          <label class="check"><input type="checkbox" id="blur-hover"> Reveal on hover</label>
+          <p class="hint">With this off the panel stays blurred; switch the feature off above when you need
+            to read it.</p>
+        </div>
+
+        <div class="field">
+          <label>Panel selectors</label>
+          <p class="hint">Leave empty to auto-detect: the extension picks the tall, narrow element pinned to
+            the edge of the window, which survives the redesigns that break hardcoded class names. Fill one in
+            to override.</p>
+          <div class="grid3">
+            <div>
+              <label class="small" for="blur-sel-chatgpt">chatgpt.com</label>
+              <textarea id="blur-sel-chatgpt" rows="3" spellcheck="false" placeholder="auto-detect"></textarea>
+            </div>
+            <div>
+              <label class="small" for="blur-sel-claude">claude.ai</label>
+              <textarea id="blur-sel-claude" rows="3" spellcheck="false" placeholder="auto-detect"></textarea>
+            </div>
+            <div>
+              <label class="small" for="blur-sel-perplexity">perplexity.ai</label>
+              <textarea id="blur-sel-perplexity" rows="3" spellcheck="false" placeholder="auto-detect"></textarea>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ------------------------------------------------ clean tab -->
+      <section id="pane-cleantab" class="pane">
+        <header class="pane-head">
+          <div>
+            <h2>Clean new tab</h2>
+            <p class="sub">Replaces the new tab page with a blank one and your own wallpaper.</p>
+          </div>
+          <label class="switch"><input type="checkbox" data-toggle="cleantab"><span class="track"></span></label>
+        </header>
+
+        <p class="hint">The toggle controls the wallpaper. The new tab page itself stays replaced for as long
+          as the extension is enabled - that part is fixed at install time by Chrome, not by a setting.</p>
+
+        <div class="field">
+          <label>Wallpaper</label>
+          <div id="wallpaper-preview" class="preview">No wallpaper set.</div>
+          <div class="row-actions">
+            <button id="wallpaper-clear" class="btn ghost">Remove wallpaper</button>
+          </div>
+          <p class="hint">Upload from the button in the bottom-right corner of a new tab.</p>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="../lib/defaults.js"></script>
+  <script src="../lib/storage.js"></script>
+  <script src="../lib/features.js"></script>
+  <script src="options.js"></script>
+</body>
+
+</html>

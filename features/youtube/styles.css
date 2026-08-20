@@ -1,0 +1,105 @@
+/* YouTube shortcut buttons. */
+
+/* --- player control bar --- */
+.ue-yt-player-btn {
+  opacity: 0.9;
+}
+
+.ue-yt-player-btn svg {
+  width: 100%;
+  height: 100%;
+  padding: 25%;
+  box-sizing: border-box;
+  fill: none;
+  stroke: #fff;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* --- thumbnail overlay --- */
+.ue-yt-thumb-btn {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  z-index: 20;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.75);
+  color: #fff;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s ease, transform 0.15s ease;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ue-yt-thumb-host:hover .ue-yt-thumb-btn,
+.ue-yt-thumb-btn:focus-visible {
+  opacity: 1;
+}
+
+.ue-yt-thumb-btn:hover {
+  transform: scale(1.08);
+  background: rgba(0, 0, 0, 0.9);
+}
+
+/* The overlay button needs a positioned ancestor to anchor to. */
+.ue-yt-thumb-host {
+  position: relative;
+}
+
+/* --- playlist row buttons --- */
+.ue-yt-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 4px;
+}
+
+.ue-yt-row-btn {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--yt-spec-text-primary, #f1f1f1);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ue-yt-row-btn:hover {
+  background: var(--yt-spec-badge-chip-background, rgba(255, 255, 255, 0.1));
+}
+
+.ue-yt-thumb-btn svg,
+.ue-yt-row-btn svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* --- transient result feedback --- */
+.ue-yt-ok {
+  color: #2ba640 !important;
+  stroke: #2ba640;
+}
+
+.ue-yt-fail {
+  color: #f03 !important;
+  stroke: #f03;
+}
+
+.ue-yt-player-btn.ue-yt-ok svg { stroke: #2ba640; }
+.ue-yt-player-btn.ue-yt-fail svg { stroke: #f03; }

@@ -1,0 +1,13 @@
+/* Side panel blur for ChatGPT / Claude / Perplexity.
+   Radius comes from a custom property so Options can change it live. */
+.ue-blur-panel {
+  filter: blur(var(--ue-blur-radius, 6px));
+  transition: filter 0.18s ease;
+}
+
+/* Hover reveal. :focus-within keeps keyboard navigation usable, and covers
+   menus that render inside the panel rather than in a body-level portal. */
+html[data-ue-blur-hover="on"] .ue-blur-panel:hover,
+html[data-ue-blur-hover="on"] .ue-blur-panel:focus-within {
+  filter: none;
+}
