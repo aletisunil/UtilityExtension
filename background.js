@@ -6,10 +6,14 @@ importScripts(
   'lib/defaults.js',
   'lib/storage.js',
   'lib/match.js',
-  'features/redirector/background.js'
+  'features/redirector/background.js',
+  'features/x-ads/background.js',
+  'features/x-blocklist/background.js'
 );
 
 self.UERedirector.init();
+self.UEXAdsLog.init();
+self.UEXBlocklist.init();
 
 chrome.runtime.onInstalled.addListener(function (details) {
   if (details.reason === 'install') {

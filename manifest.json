@@ -1,13 +1,14 @@
 {
   "manifest_version": 3,
   "name": "Utility Extension",
-  "version": "1.1.0",
-  "description": "Personal browser tweaks in one place: hide X promoted posts, a clean new tab, user-defined URL redirects, and blurred AI side panels.",
+  "version": "1.5.0",
+  "description": "Personal browser tweaks in one place: a calmer X, a blocked-account list, a clean new tab, URL redirects, and blurred AI side panels.",
   "permissions": [
     "storage",
     "unlimitedStorage",
     "webNavigation",
-    "tabs"
+    "tabs",
+    "alarms"
   ],
   "host_permissions": [
     "<all_urls>"
@@ -36,15 +37,40 @@
   },
   "content_scripts": [
     {
-      "matches": ["*://x.com/*", "*://twitter.com/*"],
-      "js": ["lib/defaults.js", "lib/storage.js", "lib/dom.js", "features/x-ads/content.js"],
-      "css": ["features/x-ads/styles.css"],
+      "matches": [
+        "*://x.com/*",
+        "*://twitter.com/*"
+      ],
+      "js": [
+        "lib/defaults.js",
+        "lib/storage.js",
+        "lib/dom.js",
+        "lib/x-post.js",
+        "features/x-ads/content.js",
+        "features/x-blocklist/content.js"
+      ],
+      "css": [
+        "features/x-ads/styles.css",
+        "features/x-blocklist/styles.css"
+      ],
       "run_at": "document_start"
     },
     {
-      "matches": ["*://chatgpt.com/*", "*://chat.openai.com/*", "*://claude.ai/*", "*://*.perplexity.ai/*"],
-      "js": ["lib/defaults.js", "lib/storage.js", "lib/dom.js", "features/blur-panels/content.js"],
-      "css": ["features/blur-panels/styles.css"],
+      "matches": [
+        "*://chatgpt.com/*",
+        "*://chat.openai.com/*",
+        "*://claude.ai/*",
+        "*://*.perplexity.ai/*"
+      ],
+      "js": [
+        "lib/defaults.js",
+        "lib/storage.js",
+        "lib/dom.js",
+        "features/blur-panels/content.js"
+      ],
+      "css": [
+        "features/blur-panels/styles.css"
+      ],
       "run_at": "document_start"
     }
   ]

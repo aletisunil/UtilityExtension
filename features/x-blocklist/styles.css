@@ -1,0 +1,49 @@
+/* Blocked posts are marked with a class, never removed from the DOM: React
+   re-inserts detached nodes and the timeline flickers. */
+
+/* ------------------------------------------------- hide: gone completely */
+
+.ue-x-blocked-hidden {
+  display: none !important;
+}
+
+/* ------------------------------------------- collapse: a one-line stub
+
+   The row keeps its place in the timeline and says who it was holding, so a
+   name on the list you disagree with is one click away rather than invisible.
+   Drawn entirely with ::before on X's own row element - inserting a node into
+   React's tree gets it torn out on the next render. */
+
+.ue-x-blocked:not(.ue-x-blocked-shown) > * {
+  display: none !important;
+}
+
+.ue-x-blocked:not(.ue-x-blocked-shown)::before {
+  content: "@" attr(data-ue-x-blocked-handle) " \00b7  blocked \00b7  click to show";
+  display: block;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--x-border-color, rgba(128, 128, 128, 0.25));
+  color: var(--x-fg-secondary, #71767b);
+  font-size: 13px;
+  line-height: 1.3;
+  cursor: pointer;
+  /* The handle is attacker-controlled text from a fetched list. Kept on one
+     line so a padded name cannot push the timeline around. */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ue-x-blocked:not(.ue-x-blocked-shown):hover::before {
+  color: var(--x-fg-primary, inherit);
+  background: var(--x-bg-alpha-03, rgba(128, 128, 128, 0.06));
+}
+
+/* Once opened, the post reads normally with a quiet note above it. */
+.ue-x-blocked.ue-x-blocked-shown::before {
+  content: "@" attr(data-ue-x-blocked-handle) " \00b7  on your blocklist";
+  display: block;
+  padding: 6px 16px 0;
+  color: var(--x-fg-secondary, #71767b);
+  font-size: 12px;
+}

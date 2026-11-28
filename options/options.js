@@ -32,38 +32,99 @@
   // ------------------------------------------------------------- tab rail
 
   var tabs = document.getElementById('tabs');
-  // The rail follows the popup's order, with the redirector first: it is the
-  // only feature that needs real configuration.
-  var ORDER = ['redirector', 'xAds', 'blurPanels', 'cleantab'];
 
-  function select(ns) {
+  /* The rail shows pages, not features. Everything aimed at X shares one page,
+     so the sidebar stays four entries long however many X features there are.
+
+     Both the rail and the jump bar are built from the registry, so a feature
+     cannot be added to the HTML and left out of the navigation, or the other
+     way round. */
+  var PAGES = UE_PAGES.map(function (page) { return page.id; });
+
+  function select(pageId) {
     document.querySelectorAll('.pane').forEach(function (pane) {
-      pane.classList.toggle('active', pane.id === 'pane-' + ns);
+      pane.classList.toggle('active', pane.id === 'pane-' + pageId);
     });
     tabs.querySelectorAll('button').forEach(function (button) {
-      button.setAttribute('aria-selected', String(button.dataset.ns === ns));
+      button.setAttribute('aria-selected', String(button.dataset.page === pageId));
     });
-    location.hash = ns;
   }
 
-  ORDER.forEach(function (ns) {
-    var feature = UE_FEATURES.filter(function (f) { return f.ns === ns; })[0];
+  UE_PAGES.forEach(function (page) {
+    var features = ueFeaturesOn(page.id);
     var button = document.createElement('button');
     button.type = 'button';
-    button.dataset.ns = ns;
-    button.textContent = feature.name;
+    button.dataset.page = page.id;
+    button.textContent = page.name;
     button.setAttribute('role', 'tab');
-    button.addEventListener('click', function () { select(ns); });
+    // What is on this page, for a page holding more than its own name.
+    button.title = features.length > 1
+      ? features.map(function (f) { return f.name; }).join(' \u00b7 ')
+      : (features[0] ? features[0].sites : page.name);
+    button.addEventListener('click', function () { go(page.id); });
     tabs.appendChild(button);
   });
 
-  function selectFromHash() {
-    var ns = location.hash.slice(1);
-    select(ORDER.indexOf(ns) !== -1 ? ns : ORDER[0]);
+  /* A page with several features gets a row of links to them. On a page as
+     long as X's, the alternative is scrolling past the blocklist's log to
+     reach the themes. */
+  UE_PAGES.forEach(function (page) {
+    var bar = document.getElementById('jump-' + page.id);
+    var blurb = document.getElementById('page-' + page.id + '-blurb');
+    if (blurb) blurb.textContent = page.blurb || '';
+    if (!bar) return;
+
+    ueFeaturesOn(page.id).forEach(function (feature) {
+      var link = document.createElement('a');
+      link.href = '#' + feature.ns;
+      link.textContent = feature.name;
+      bar.appendChild(link);
+    });
+  });
+
+  /* The hash names either a page or a single feature. A feature selects the
+     page it is on and scrolls to it, which is what makes the jump links work
+     and lets a link to one feature keep working now that it shares a page. */
+  function featureNamed(ns) {
+    return UE_FEATURES.filter(function (f) { return f.ns === ns; })[0];
   }
 
-  selectFromHash();
-  window.addEventListener('hashchange', selectFromHash);
+  function showFromHash(scroll) {
+    var id = location.hash.slice(1);
+
+    if (PAGES.indexOf(id) !== -1) {
+      select(id);
+      if (scroll) window.scrollTo({ top: 0 });
+      return;
+    }
+
+    var feature = featureNamed(id);
+    if (!feature) {
+      select(PAGES[0]);
+      return;
+    }
+
+    select(feature.page);
+    var target = document.getElementById('feat-' + feature.ns);
+    // A page holding one feature has no section to scroll to, and is already
+    // at the top of itself.
+    if (!target || !scroll) return;
+    var still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    target.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'start' });
+  }
+
+  // Set the hash and let the one listener below do the work, so a click and a
+  // typed URL take exactly the same path.
+  function go(id) {
+    if (location.hash.slice(1) === id) {
+      showFromHash(true);
+      return;
+    }
+    location.hash = id;
+  }
+
+  showFromHash(false);
+  window.addEventListener('hashchange', function () { showFromHash(true); });
 
   // -------------------------------------------------------- master toggles
 
@@ -213,6 +274,10 @@
 
   var xLabels = document.getElementById('x-labels');
   var xSelectors = document.getElementById('x-selectors');
+  var xTrends = document.getElementById('x-trends');
+  var xLog = document.getElementById('x-log');
+  var xLogList = document.getElementById('x-log-list');
+  var xLogCount = document.getElementById('x-log-count');
 
   var saveX = debounce(function () {
     UEStore.set('xAds', {
@@ -224,10 +289,246 @@
   UEStore.get('xAds').then(function (value) {
     xLabels.value = listToLines(value.labels);
     xSelectors.value = listToLines(value.extraSelectors);
+    xTrends.checked = value.promotedTrends !== false;
+    xLog.checked = value.log !== false;
   });
 
   xLabels.addEventListener('input', saveX);
   xSelectors.addEventListener('input', saveX);
+
+  xTrends.addEventListener('change', function () {
+    UEStore.set('xAds', { promotedTrends: xTrends.checked })
+      .then(function () { say(xTrends.checked ? 'Hiding promoted trends' : 'Promoted trends left alone'); });
+  });
+
+  xLog.addEventListener('change', function () {
+    UEStore.set('xAds', { log: xLog.checked })
+      .then(function () { say(xLog.checked ? 'Recording hidden posts' : 'Recording stopped'); });
+  });
+
+  /* The list of hidden posts. Written by the service worker as X tabs report
+     what they hid, so it is re-rendered on every storage change and the page
+     fills in while an X tab is open next to it. */
+
+  function ago(ms) {
+    var seconds = Math.max(0, Math.round((Date.now() - ms) / 1000));
+    if (seconds < 60) return 'just now';
+    var minutes = Math.round(seconds / 60);
+    if (minutes < 60) return minutes + 'm ago';
+    var hours = Math.round(minutes / 60);
+    if (hours < 24) return hours + 'h ago';
+    return Math.round(hours / 24) + 'd ago';
+  }
+
+  function logRow(entry) {
+    var row = document.createElement('div');
+    row.className = 'log-row';
+
+    var who = document.createElement('div');
+    who.className = 'log-who';
+    var name = document.createElement('span');
+    name.className = 'log-name';
+    name.textContent = entry.name || '(no name)';
+    who.appendChild(name);
+    if (entry.handle) {
+      var handle = document.createElement('span');
+      handle.className = 'log-handle';
+      handle.textContent = entry.handle;
+      who.appendChild(handle);
+    }
+    var when = document.createElement('span');
+    when.className = 'log-when';
+    when.textContent = ago(entry.at);
+    when.title = new Date(entry.at).toLocaleString();
+    who.appendChild(when);
+
+    var link = document.createElement('div');
+    link.className = 'log-link';
+    if (entry.permalink) {
+      var a = document.createElement('a');
+      a.href = entry.permalink;
+      a.target = '_blank';
+      a.rel = 'noreferrer noopener';
+      a.textContent = entry.permalink;
+      link.appendChild(a);
+    } else {
+      // Promoted units without a permalink are common: the post exists only
+      // inside the timeline and has no page of its own.
+      link.textContent = 'No link - this promoted post has no page of its own.';
+      link.classList.add('muted');
+    }
+
+    var meta = document.createElement('div');
+    meta.className = 'log-meta';
+    // The blocklist has no DOM path to report, so the field is left empty
+    // rather than printed as a dangling separator.
+    meta.textContent = [entry.rule, entry.detail, entry.where]
+      .filter(function (part) { return part; }).join(' \u00b7 ');
+
+    row.appendChild(who);
+    row.appendChild(link);
+    row.appendChild(meta);
+    return row;
+  }
+
+  /* Both the ad hider and the blocklist keep a log of the same shape, and the
+     settings page shows them the same way. */
+  function renderLog(listEl, countEl, log, emptyText) {
+    countEl.textContent = log.length ? '(' + log.length + ')' : '';
+    listEl.textContent = '';
+    if (!log.length) {
+      var empty = document.createElement('div');
+      empty.className = 'empty';
+      empty.textContent = emptyText;
+      listEl.appendChild(empty);
+      return;
+    }
+    log.forEach(function (entry) { listEl.appendChild(logRow(entry)); });
+  }
+
+  function renderXLog(log) {
+    renderLog(xLogList, xLogCount, log,
+      'Nothing recorded yet. Open x.com and scroll; hidden posts show up here.');
+  }
+
+  UEStore.logs.xAds.get().then(renderXLog);
+  UEStore.logs.xAds.subscribe(renderXLog);
+
+  document.getElementById('x-log-clear').addEventListener('click', function () {
+    UEStore.logs.xAds.clear().then(function () {
+      renderXLog([]);
+      say('List cleared');
+    });
+  });
+
+
+  // ------------------------------------------------------ blocked accounts
+
+  var blSources = document.getElementById('bl-sources');
+  var blExtra = document.getElementById('bl-extra');
+  var blAllow = document.getElementById('bl-allow');
+  var blHours = document.getElementById('bl-hours');
+  var blLog = document.getElementById('bl-log');
+  var blStatus = document.getElementById('bl-sources-status');
+  var blLogList = document.getElementById('bl-log-list');
+  var blLogCount = document.getElementById('bl-log-count');
+
+  var saveBlocklist = debounce(function () {
+    UEStore.set('xBlocklist', {
+      sources: linesToList(blSources.value),
+      extra: linesToList(blExtra.value),
+      allow: linesToList(blAllow.value),
+      refreshHours: Math.min(168, Math.max(1, Number(blHours.value) || 12))
+    }).then(function () { say('Saved'); });
+  }, 500);
+
+  UEStore.get('xBlocklist').then(function (value) {
+    blSources.value = listToLines(value.sources);
+    blExtra.value = listToLines(value.extra);
+    blAllow.value = listToLines(value.allow);
+    blHours.value = value.refreshHours;
+    blLog.checked = value.log !== false;
+    document.querySelectorAll('#bl-action input').forEach(function (radio) {
+      radio.checked = radio.value === (value.action === 'hide' ? 'hide' : 'collapse');
+    });
+  });
+
+  blSources.addEventListener('input', saveBlocklist);
+  blExtra.addEventListener('input', saveBlocklist);
+  blAllow.addEventListener('input', saveBlocklist);
+  blHours.addEventListener('input', saveBlocklist);
+
+  document.querySelectorAll('#bl-action input').forEach(function (radio) {
+    radio.addEventListener('change', function () {
+      if (!radio.checked) return;
+      UEStore.set('xBlocklist', { action: radio.value })
+        .then(function () { say(radio.value === 'hide' ? 'Blocked posts removed' : 'Blocked posts collapsed'); });
+    });
+  });
+
+  blLog.addEventListener('change', function () {
+    UEStore.set('xBlocklist', { log: blLog.checked })
+      .then(function () { say(blLog.checked ? 'Recording blocked posts' : 'Recording stopped'); });
+  });
+
+  /* Per-source state: how many handles it gave, when, and why not if it
+     failed. A source that cannot be reached keeps the handles it last gave,
+     and this is where that shows up. */
+  function renderBlocklistStatus(cache) {
+    blStatus.textContent = '';
+
+    if (!cache.sources || !cache.sources.length) {
+      var empty = document.createElement('div');
+      empty.className = 'empty';
+      empty.textContent = cache.at
+        ? 'No list URLs configured. Nothing is blocked except the handles you add by hand.'
+        : 'Not fetched yet.';
+      blStatus.appendChild(empty);
+      return;
+    }
+
+    cache.sources.forEach(function (source) {
+      var row = document.createElement('div');
+      row.className = 'source-row' + (source.error ? ' failed' : '');
+
+      var url = document.createElement('div');
+      url.className = 'source-url';
+      url.textContent = source.url;
+
+      var meta = document.createElement('div');
+      meta.className = 'source-meta';
+      if (source.error) {
+        meta.textContent = 'Could not fetch: ' + source.error +
+          (source.count ? ' · still using ' + source.count + ' handles from ' + ago(source.at) : '');
+      } else {
+        meta.textContent = source.count.toLocaleString() + ' handles · ' + ago(source.at);
+      }
+
+      row.appendChild(url);
+      row.appendChild(meta);
+      blStatus.appendChild(row);
+    });
+
+    var total = document.createElement('div');
+    total.className = 'source-total';
+    total.textContent = (cache.handles || []).length.toLocaleString() +
+      ' accounts blocked in total';
+    blStatus.appendChild(total);
+  }
+
+  UEStore.getBlocklist().then(renderBlocklistStatus);
+  UEStore.subscribeBlocklist(renderBlocklistStatus);
+
+  var blRefresh = document.getElementById('bl-refresh');
+  blRefresh.addEventListener('click', function () {
+    blRefresh.disabled = true;
+    blRefresh.textContent = 'Fetching…';
+    chrome.runtime.sendMessage({ type: 'ue:x-blocklist:refresh' }, function (res) {
+      blRefresh.disabled = false;
+      blRefresh.textContent = 'Refresh now';
+      if (res && res.ok) {
+        renderBlocklistStatus(res.cache);
+        say('Lists refreshed');
+      } else {
+        say('Could not refresh');
+      }
+    });
+  });
+
+  function renderBlocklistLog(log) {
+    renderLog(blLogList, blLogCount, log,
+      'Nothing blocked yet. Open x.com and scroll; blocked posts show up here.');
+  }
+
+  UEStore.logs.xBlocklist.get().then(renderBlocklistLog);
+  UEStore.logs.xBlocklist.subscribe(renderBlocklistLog);
+
+  document.getElementById('bl-log-clear').addEventListener('click', function () {
+    UEStore.logs.xBlocklist.clear().then(function () {
+      renderBlocklistLog([]);
+      say('List cleared');
+    });
+  });
 
   // ----------------------------------------------------------- blur panels
 

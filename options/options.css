@@ -12,6 +12,13 @@
 
 * { box-sizing: border-box; }
 
+/* The shell is centred, so it slides sideways by half a scrollbar's width
+   whenever one appears or disappears - and it does, because the X page is long
+   and the others are not. Reserving the gutter on every page keeps the sidebar
+   and the content still while you move between them. No effect where the
+   scrollbars are overlays and nothing moved in the first place. */
+html { scrollbar-gutter: stable; }
+
 body {
   margin: 0;
   background: var(--bg);
@@ -27,8 +34,13 @@ body {
   margin: 0 auto;
 }
 
-/* ---------------------------------------------------------------- nav */
-nav {
+/* --------------------------------------------------------- the sidebar
+
+   Scoped to #tabs, not to `nav`: the X page has a jump bar that is also a
+   nav, and anything written as a bare element selector here lands on it too. */
+#tabs {
+  display: flex;
+  flex-direction: column;
   border-right: 1px solid var(--border);
   padding: 24px 12px;
   position: sticky;
@@ -39,7 +51,7 @@ nav {
   height: 100vh;
 }
 
-nav button {
+#tabs button {
   display: block;
   width: 100%;
   text-align: left;
@@ -53,8 +65,8 @@ nav button {
   cursor: pointer;
 }
 
-nav button:hover { background: var(--panel); color: var(--text); }
-nav button[aria-selected="true"] { background: var(--panel-2); color: var(--text); font-weight: 500; }
+#tabs button:hover { background: var(--panel); color: var(--text); }
+#tabs button[aria-selected="true"] { background: var(--panel-2); color: var(--text); font-weight: 500; }
 
 /* ---------------------------------------------------------------- panes */
 main { padding: 28px 32px 64px; min-width: 0; }
@@ -187,6 +199,54 @@ input[type="range"] { width: 260px; accent-color: var(--accent); }
 
 .icon-btn:hover { color: var(--danger); background: var(--panel-2); }
 
+/* ------------------------------------------------------- hidden-post log */
+.log-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.log-head label { margin: 0; }
+
+/* Capped and scrolled: the list holds up to 200 rows and the settings below
+   it should stay reachable without a long scroll past them. */
+.log {
+  max-height: 340px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+}
+
+.log .empty { border: none; }
+
+.log-row {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12.5px;
+}
+
+.log-row:last-child { border-bottom: none; }
+
+.log-who { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.log-name { font-weight: 500; }
+.log-handle { color: var(--muted); }
+.log-when { color: var(--muted); font-size: 11.5px; margin-left: auto; }
+
+.log-link { margin-top: 2px; overflow-wrap: anywhere; }
+.log-link a { color: var(--accent); text-decoration: none; }
+.log-link a:hover { text-decoration: underline; }
+.log-link.muted { color: var(--muted); }
+
+.log-meta {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+
 /* ---------------------------------------------------------------- misc */
 .help {
   margin-top: 30px;
@@ -279,4 +339,251 @@ code {
   nav { position: static; border-right: none; border-bottom: 1px solid var(--border); }
   main { padding: 20px; }
   .grid2, .grid3 { grid-template-columns: 1fr; }
+}
+
+/* ------------------------------------------------- checkbox grids
+
+   Settings pages for the calm-X features are mostly long lists of flags, so
+   they are laid out in columns that collapse to one on a narrow window. */
+
+.checks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 0 20px;
+  margin-top: 6px;
+}
+
+.checks label.check { margin: 4px 0; }
+
+.radios { margin-top: 4px; }
+
+select {
+  width: 100%;
+  margin-top: 4px;
+  padding: 7px 9px;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  font: inherit;
+}
+
+select:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+kbd {
+  padding: 1px 5px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font: 11.5px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* ------------------------------------------------- fetched list status */
+
+.sources {
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  overflow: hidden;
+}
+
+.source-row {
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.source-url {
+  overflow-wrap: anywhere;
+  font-size: 12.5px;
+}
+
+.source-meta {
+  margin-top: 1px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+/* A source that could not be fetched is still in use, with whatever it last
+   gave, so it is marked rather than hidden. */
+.source-row.failed .source-meta { color: var(--danger); }
+
+.source-total {
+  padding: 8px 12px;
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.sources .empty { border: none; }
+
+/* ------------------------------------------------------- theme picker */
+
+.themes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.theme {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  align-items: center;
+  gap: 1px 10px;
+  padding: 10px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.theme:hover { border-color: #3a3e47; }
+
+.theme:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--panel-2);
+}
+
+/* The radio itself carries no information the card does not show. */
+.theme input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.theme-swatch {
+  grid-row: 1 / 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border: 1.5px solid var(--border);
+  border-radius: 8px;
+  font-size: 15px;
+}
+
+.theme-swatch-none {
+  background: #000;
+  color: #fff;
+  border-color: var(--border);
+}
+
+.theme-name { font-size: 13px; align-self: end; }
+
+.theme-note {
+  align-self: start;
+  color: var(--muted);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ----------------------------------------------- narrow window */
+
+@media (max-width: 760px) {
+  .shell { grid-template-columns: 1fr; }
+  /* The rail runs across the top here, so it cannot keep a viewport height. */
+  #tabs { flex-direction: row; overflow-x: auto; height: auto; padding: 12px; }
+  #tabs button { width: auto; white-space: nowrap; margin: 0 2px 0 0; }
+  .grid2, .grid3 { grid-template-columns: 1fr; }
+}
+
+/* ------------------------------------------- a control mid-sentence
+
+   "Refresh every [12] hours". The default full-width input would push the
+   trailing word onto a line of its own. */
+
+.inline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.inline label { font-weight: 500; }
+
+.inline input[type="number"] { width: 72px; }
+
+/* Side-by-side textareas whose hints are different lengths: let the hints take
+   the room they need and keep the boxes themselves on one line. */
+
+.grid2 > div {
+  display: flex;
+  flex-direction: column;
+}
+
+.grid2 > div > textarea { margin-top: auto; }
+
+/* ======================================================= a multi-feature page
+
+   The X page carries four features at once. Each keeps the header and switch
+   it had as a page of its own; what is added is a title for the page, a row
+   of links into it, and enough separation that the parts do not read as one
+   long form. */
+
+.page-head {
+  margin-bottom: 30px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--border);
+}
+
+.page-head h1 {
+  margin: 0 0 4px;
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.page-head .sub { max-width: 60ch; }
+
+.jump {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 14px;
+}
+
+.jump a { align-self: center; }
+
+.jump a {
+  padding: 4px 10px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 12px;
+  text-decoration: none;
+}
+
+.jump a:hover {
+  background: var(--panel-2);
+  color: var(--text);
+}
+
+.jump a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Sections after the first are pushed well clear of the one above, and the
+   scroll target is offset so a jumped-to heading does not sit flush against
+   the top of the window. */
+.feature + .feature {
+  margin-top: 46px;
+  padding-top: 8px;
+}
+
+.feature { scroll-margin-top: 20px; }
+
+/* A feature's own header, inside a page that already has a title. */
+.feature .pane-head h2 { font-size: 16px; }
+
+@media (max-width: 760px) {
+  .page-head h1 { font-size: 20px; }
 }

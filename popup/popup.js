@@ -45,9 +45,33 @@
     return li;
   }
 
+  /* One section per group, in registry order. Most of this extension is
+     aimed at X, so those rows sit under one heading instead of repeating the
+     word on every line. */
+  function groupHeading(group) {
+    var li = document.createElement('li');
+    li.className = 'group';
+    var name = document.createElement('span');
+    name.className = 'group-name';
+    name.textContent = group.name;
+    li.appendChild(name);
+    if (group.blurb) {
+      var blurb = document.createElement('span');
+      blurb.className = 'group-blurb';
+      blurb.textContent = group.blurb;
+      li.appendChild(blurb);
+    }
+    return li;
+  }
+
   UEStore.getAll().then(function (all) {
-    UE_FEATURES.forEach(function (feature) {
-      list.appendChild(row(feature, all[feature.ns].enabled));
+    UE_GROUPS.forEach(function (group) {
+      var features = ueFeaturesIn(group.id);
+      if (!features.length) return;
+      list.appendChild(groupHeading(group));
+      features.forEach(function (feature) {
+        list.appendChild(row(feature, all[feature.ns].enabled));
+      });
     });
   });
 

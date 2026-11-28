@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<!-- A stand-in for an x.com timeline, served to the browser as x.com so the
+     real content scripts are injected by the real manifest.
+
+     Every hook the features rely on is reproduced as X actually ships it:
+     data-testid values, the placementTracking wrapper around promoted posts,
+     lang attributes on authored text, data-engagement-action on the buttons,
+     and the aria labels. Nothing here uses X's generated class names, because
+     nothing in the extension does either.
+
+     Each row says in data-case what it is there to prove. test/e2e.js looks
+     rows up by that, so adding a case here means adding an assertion there. -->
+
+<head>
+  <meta charset="UTF-8">
+  <title>Home / X</title>
+  <style>
+    /* Roughly X's own layout, so the tests that depend on geometry - the right
+       column is found by where it sits, and a dot badge by its size and radius
+       - are exercised rather than skipped. */
+    body { margin: 0; font: 15px/1.3 system-ui, sans-serif; display: flex; }
+    nav.left { width: 240px; flex: none; padding: 8px; }
+    nav.left a { display: flex; align-items: center; gap: 18px; padding: 10px; text-decoration: none; color: inherit; }
+    main { width: 600px; flex: none; border-inline: 1px solid #eee; }
+    aside { width: 320px; flex: none; padding: 12px; }
+    aside section { border: 1px solid #eee; border-radius: 14px; padding: 10px; margin-bottom: 12px; }
+    article { padding: 12px; border-bottom: 1px solid #eee; }
+    [data-testid="cellInnerDiv"] { display: block; }
+    .actions { display: flex; gap: 28px; margin-top: 8px; }
+    .actions button, .actions a { display: inline-flex; align-items: center; gap: 4px; background: none; border: 0; color: #536471; font: inherit; cursor: pointer; text-decoration: none; }
+    svg { width: 18px; height: 18px; fill: currentColor; }
+    .badge { position: absolute; top: 2px; right: 2px; min-width: 18px; height: 18px; border-radius: 9px; background: #1d9bf0; color: #fff; font-size: 11px; text-align: center; }
+    .dotbadge { position: absolute; top: 0; right: 0; width: 8px; height: 8px; border-radius: 50%; background: #1d9bf0; }
+    .iconwrap { position: relative; display: inline-flex; }
+  </style>
+</head>
+
+<body>
+  <!-- ------------------------------------------------------------ left menu -->
+  <nav class="left" aria-label="Primary">
+    <a href="/home"><span class="iconwrap"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /></svg></span><span>Home</span></a>
+
+    <a href="/explore"><span class="iconwrap"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /></svg></span><span>Explore</span></a>
+
+    <!-- An unread bell. Written on one line, with no whitespace between the
+         elements, because that is how React renders it: the indented form
+         reads 29 characters of text where the real one reads 15, which is
+         enough to fall the wrong side of the length cutoff in the count
+         rules and hide a difference that matters. -->
+    <a href="/notifications" aria-label="12 unread items"><span class="iconwrap"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /></svg><span class="badge">12</span></span><span>Notifications</span></a>
+
+    <!-- Messages: an unread dot with no number in it. One line, as above. -->
+    <a href="/messages"><span class="iconwrap"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /></svg><span class="dotbadge"></span></span><span>Messages</span></a>
+
+    <a href="/i/grok"><span class="iconwrap"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /></svg></span><span>Grok</span></a>
+    <a href="/jobs"><span class="iconwrap"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /></svg></span><span>Jobs</span></a>
+    <a href="/i/premium_sign_up"><span class="iconwrap"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /></svg></span><span>Premium</span></a>
+    <a href="/lists"><span class="iconwrap"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /></svg></span><span>Lists</span></a>
+  </nav>
+
+  <!-- ------------------------------------------------------------- timeline -->
+  <main role="main">
+    <div aria-label="Timeline: Your Home Timeline">
+
+      <!-- 1. An ordinary post. Nothing may touch this one. -->
+      <div data-testid="cellInnerDiv" data-case="organic">
+        <article data-testid="tweet">
+          <div data-testid="User-Name"><span>Ada Lovelace</span><span>@ada_example</span><span>·</span><time>2h</time></div>
+          <div data-testid="tweetText" lang="en">Notes on the Analytical Engine, at last.</div>
+          <div class="actions">
+            <button data-engagement-action="reply" aria-label="42 Replies. Reply"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/></svg><span>42</span></button>
+            <button data-engagement-action="retweet" aria-label="7 reposts. Repost"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/></svg><span>7</span></button>
+            <button data-engagement-action="like" aria-label="310 Likes. Like"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/></svg><span>310</span></button>
+            <a href="/ada_example/status/1001/analytics" data-engagement-action="analytics" aria-label="12.4K views. View post analytics"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/></svg><span>12.4K</span></a>
+            <button data-engagement-action="bookmark" aria-label="9 Bookmarks. Bookmark"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/></svg><span>9</span></button>
+          </div>
+          <a href="/ada_example/status/1001"><time datetime="2024-01-01">Jan 1</time></a>
+        </article>
+      </div>
+
+      <!-- 2. A promoted post, wrapped the way X wraps them. The strongest
+              signal the ad hider has, and the one it should catch. -->
+      <div data-testid="placementTracking">
+        <div data-testid="cellInnerDiv" data-case="promoted-wrapper">
+          <article data-testid="tweet">
+            <div data-testid="User-Name"><span>Big Brand</span><span>@bigbrand_example</span></div>
+            <div data-testid="tweetText" lang="en">Our new thing is here.</div>
+            <a href="/bigbrand_example/status/1002"><time datetime="2024-01-01">Jan 1</time></a>
+          </article>
+        </div>
+      </div>
+
+      <!-- 3. A promoted post with no wrapper, carrying only the label X puts
+              in its own chrome. Caught by the label rule. -->
+      <div data-testid="cellInnerDiv" data-case="promoted-label">
+        <article data-testid="tweet">
+          <div data-testid="User-Name"><span>Other Brand</span><span>@otherbrand_example</span></div>
+          <div data-testid="tweetText" lang="en">Limited time only.</div>
+          <div><span>Promoted</span></div>
+          <a href="/otherbrand_example/status/1003"><time datetime="2024-01-01">Jan 1</time></a>
+        </article>
+      </div>
+
+      <!-- 4. THE REGRESSION. An ordinary post whose own text is the single
+              word "Ad". It sits in a lang block, which is how authored text is
+              told from X's chrome. Hiding this is the misfire. -->
+      <div data-testid="cellInnerDiv" data-case="text-says-ad">
+        <article data-testid="tweet">
+          <div data-testid="User-Name"><span>Grace Hopper</span><span>@grace_example</span></div>
+          <div data-testid="tweetText" lang="en">Ad</div>
+          <a href="/grace_example/status/1004"><time datetime="2024-01-01">Jan 1</time></a>
+        </article>
+      </div>
+
+      <!-- 5. Same again, with the word inside a sentence and a number in the
+              text. Neither the ad hider nor the metric tagger may touch it. -->
+      <div data-testid="cellInnerDiv" data-case="text-mentions-promoted">
+        <article data-testid="tweet">
+          <div data-testid="User-Name"><span>Alan Turing</span><span>@alan_example</span></div>
+          <div data-testid="tweetText" lang="en">Promoted to 1000 followers today, thanks all</div>
+          <a href="/alan_example/status/1005"><time datetime="2024-01-01">Jan 1</time></a>
+        </article>
+      </div>
+
+      <!-- 6. A post by an account on the fetched blocklist. -->
+      <div data-testid="cellInnerDiv" data-case="blocked">
+        <article data-testid="tweet">
+          <div data-testid="User-Name"><span>Reply Bot</span><span>@Lucas_xhub</span></div>
+          <div data-testid="tweetText" lang="en">Great post! Here is why this matters.</div>
+          <a href="/Lucas_xhub/status/1006"><time datetime="2024-01-01">Jan 1</time></a>
+        </article>
+      </div>
+
+      <!-- 7. On the fetched list AND on the allowlist. The allowlist wins. -->
+      <div data-testid="cellInnerDiv" data-case="blocked-but-allowed">
+        <article data-testid="tweet">
+          <div data-testid="User-Name"><span>False Positive</span><span>@Exori_AI</span></div>
+          <div data-testid="tweetText" lang="en">I am a real person, actually.</div>
+          <a href="/Exori_AI/status/1007"><time datetime="2024-01-01">Jan 1</time></a>
+        </article>
+      </div>
+
+      <!-- 8. Added to the blocklist by hand rather than fetched. -->
+      <div data-testid="cellInnerDiv" data-case="blocked-by-hand">
+        <article data-testid="tweet">
+          <div data-testid="User-Name"><span>Someone</span><span>@typed_by_hand</span></div>
+          <div data-testid="tweetText" lang="en">Hello.</div>
+          <a href="/typed_by_hand/status/1008"><time datetime="2024-01-01">Jan 1</time></a>
+        </article>
+      </div>
+
+      <!-- 9. A profile header: follower counts, and a post count. -->
+      <div data-testid="cellInnerDiv" data-case="profile-counts">
+        <div>
+          <a href="/ada_example/verified_followers"><span>14.2K</span> <span>Followers</span></a>
+          <a href="/ada_example/following"><span>301</span> <span>Following</span></a>
+          <div><span>8,412</span> <span>posts</span></div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- --------------------------------------------------------- right column -->
+  <aside aria-label="Timeline: Trending now">
+    <!-- The "What's happening" card, as X builds it: a promoted trend sitting
+         among the real ones. The promoted one must go and the card, its
+         heading and the genuine trends must all stay. -->
+    <section data-case="trends-card">
+      <h2>What's happening</h2>
+
+      <div data-testid="trend" data-case="trend-promoted">
+        <div><span>Black Friday Deal</span></div>
+        <div><span>FOX One: $4.99 your 1st month</span></div>
+        <div><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /></svg><span>Promoted by FOX One</span></div>
+      </div>
+
+      <div data-testid="trend" data-case="trend-plain">
+        <div><span>Only on X · Trending</span></div>
+        <div><span>#Earthquake</span></div>
+        <div><span>48.2K</span> <span>posts</span></div>
+      </div>
+
+      <!-- A real trend whose own trending phrase contains the word. X marks a
+           trend's text with lang, same as a post's, and that is what keeps the
+           label rule off it. Hiding this one is the misfire. -->
+      <div data-testid="trend" data-case="trend-says-promoted">
+        <div><span>Trending in Business</span></div>
+        <div lang="en"><span>Promoted</span></div>
+        <div><span>12.1K</span> <span>posts</span></div>
+      </div>
+
+      <!-- And one whose phrase merely starts with the word. -->
+      <div data-testid="trend" data-case="trend-promoted-phrase">
+        <div><span>Trending</span></div>
+        <div lang="en"><span>Promoted by merit</span></div>
+        <div><span>3,901</span> <span>posts</span></div>
+      </div>
+    </section>
+    <section>
+      <h2>Who to follow</h2>
+      <div><span>Somebody</span><span>@somebody_example</span></div>
+    </section>
+    <section>
+      <h2>Subscribe to Premium</h2>
+      <div><a href="/i/premium_sign_up">Subscribe</a></div>
+    </section>
+  </aside>
+</body>
+
+</html>

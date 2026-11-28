@@ -13,6 +13,144 @@
     <nav id="tabs" aria-label="Sections"></nav>
 
     <main>
+      <!-- =================================================== X
+           One page for everything aimed at x.com. The four parts below are
+           separate features with separate settings; they share a page because
+           they are all about the same site, and a rail entry each only made
+           the sidebar longer without making anything easier to find. -->
+      <section id="pane-x" class="pane">
+        <header class="page-head">
+          <h1>X</h1>
+          <p class="sub" id="page-x-blurb"></p>
+          <nav class="jump" id="jump-x" aria-label="On this page"></nav>
+        </header>
+
+        <section id="feat-xAds" class="feature">
+          <header class="pane-head">
+            <div>
+              <h2>Hide promoted posts</h2>
+              <p class="sub">Promoted posts are hidden from the timeline on x.com and twitter.com.</p>
+            </div>
+            <label class="switch"><input type="checkbox" data-toggle="xAds"><span class="track"></span></label>
+          </header>
+
+          <div class="field">
+            <label for="x-labels">Label text that marks a post as promoted</label>
+            <p class="hint">One per line. Matched exactly, so a post that merely contains the word is left alone.</p>
+            <textarea id="x-labels" rows="4" spellcheck="false"></textarea>
+          </div>
+
+          <div class="field">
+            <label for="x-selectors">Extra CSS selectors</label>
+            <p class="hint">One per line. Use this when X changes its markup: paste a selector for the ad
+              element and it is hidden alongside the built-in detection, no code change needed.</p>
+            <textarea id="x-selectors" rows="4" spellcheck="false"
+              placeholder="[data-testid=&quot;placementTracking&quot;]"></textarea>
+          </div>
+
+          <div class="field">
+            <label class="check"><input type="checkbox" id="x-trends"> Hide promoted trends too</label>
+            <p class="hint">A promoted trend sits in the "What&rsquo;s happening" card among the real
+              ones, marked "Promoted by" in X&rsquo;s own chrome. Only that trend is hidden; the card
+              and the genuine trends in it stay.</p>
+          </div>
+
+          <div class="field">
+            <label class="check"><input type="checkbox" id="x-log"> Keep a list of hidden posts</label>
+            <p class="hint">Every post this feature takes out of the timeline is recorded below with its
+              author, a link back to it, and the rule that caught it. The last 200 are kept, on this device
+              only, and nothing is sent anywhere.</p>
+          </div>
+
+          <div class="field">
+            <div class="log-head">
+              <label for="x-log-list">Hidden posts <span id="x-log-count" class="value"></span></label>
+              <button id="x-log-clear" class="btn ghost">Clear list</button>
+            </div>
+            <div id="x-log-list" class="log"></div>
+          </div>
+        </section>
+
+        <section id="feat-xBlocklist" class="feature">
+          <header class="pane-head">
+            <div>
+              <h2>Blocked accounts</h2>
+              <p class="sub">Hides posts on x.com by who wrote them, using lists fetched over the
+                network plus any handles you add yourself.</p>
+            </div>
+            <label class="switch"><input type="checkbox" data-toggle="xBlocklist"><span class="track"></span></label>
+          </header>
+
+          <div class="field">
+            <label>What to do with a blocked post</label>
+            <div class="radios" id="bl-action">
+              <label class="check"><input type="radio" name="bl-action" value="collapse">
+                Collapse it to one line naming the account</label>
+              <label class="check"><input type="radio" name="bl-action" value="hide">
+                Remove it entirely</label>
+            </div>
+            <p class="hint">A fetched list is somebody else's judgement about other people, and a few
+              thousand names will hold some you would not have picked. Collapsing leaves a stub you can
+              click open, so a name you disagree with is one click away instead of invisible. On a blocked
+              account's own profile nothing is hidden either way - you went there on purpose.</p>
+          </div>
+
+          <div class="field">
+            <label for="bl-sources">List URLs</label>
+            <p class="hint">One per line. Each must serve plain text, one handle per line; a leading
+              <code>@</code>, a profile URL, <code>#</code> comments and blank lines are all fine. Only
+              names matching what X allows in a handle are kept, and nothing from a list is ever run.</p>
+            <textarea id="bl-sources" rows="3" spellcheck="false"
+              placeholder="https://example.com/list.txt"></textarea>
+          </div>
+
+          <div class="field">
+            <div class="log-head">
+              <label>Fetched lists</label>
+              <button id="bl-refresh" class="btn ghost">Refresh now</button>
+            </div>
+            <div id="bl-sources-status" class="sources"></div>
+            <div class="inline">
+              <label for="bl-hours">Refresh every</label>
+              <input type="number" id="bl-hours" min="1" max="168" step="1">
+              <span>hours</span>
+            </div>
+          </div>
+
+          <div class="field">
+            <div class="grid2">
+              <div>
+                <label class="small" for="bl-extra">Also block these handles</label>
+                <p class="hint">One per line, with or without the @.</p>
+                <textarea id="bl-extra" rows="5" spellcheck="false"></textarea>
+              </div>
+              <div>
+                <label class="small" for="bl-allow">Never block these handles</label>
+                <p class="hint">Wins over every list above, so you can keep a source and still
+                  override it.</p>
+                <textarea id="bl-allow" rows="5" spellcheck="false"></textarea>
+              </div>
+            </div>
+          </div>
+
+          <div class="field">
+            <label class="check"><input type="checkbox" id="bl-log"> Keep a list of blocked posts</label>
+            <p class="hint">The last 200, on this device only. This is how you find the false
+              positives, so it is worth leaving on.</p>
+          </div>
+
+          <div class="field">
+            <div class="log-head">
+              <label>Blocked posts <span id="bl-log-count" class="value"></span></label>
+              <button id="bl-log-clear" class="btn ghost">Clear list</button>
+            </div>
+            <div id="bl-log-list" class="log"></div>
+          </div>
+        </section>
+
+
+      </section>
+
       <!-- ------------------------------------------------ redirector -->
       <section id="pane-redirector" class="pane">
         <header class="pane-head">
@@ -58,30 +196,9 @@
         </div>
       </section>
 
-      <!-- ------------------------------------------------ x ads -->
-      <section id="pane-xAds" class="pane">
-        <header class="pane-head">
-          <div>
-            <h2>Hide X promoted posts</h2>
-            <p class="sub">Promoted posts are hidden from the timeline on x.com and twitter.com.</p>
-          </div>
-          <label class="switch"><input type="checkbox" data-toggle="xAds"><span class="track"></span></label>
-        </header>
 
-        <div class="field">
-          <label for="x-labels">Label text that marks a post as promoted</label>
-          <p class="hint">One per line. Matched exactly, so a post that merely contains the word is left alone.</p>
-          <textarea id="x-labels" rows="4" spellcheck="false"></textarea>
-        </div>
 
-        <div class="field">
-          <label for="x-selectors">Extra CSS selectors</label>
-          <p class="hint">One per line. Use this when X changes its markup: paste a selector for the ad
-            element and it is hidden alongside the built-in detection, no code change needed.</p>
-          <textarea id="x-selectors" rows="4" spellcheck="false"
-            placeholder="[data-testid=&quot;placementTracking&quot;]"></textarea>
-        </div>
-      </section>
+
 
       <!-- ------------------------------------------------ blur panels -->
       <section id="pane-blurPanels" class="pane">

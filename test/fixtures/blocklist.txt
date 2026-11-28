@@ -1,0 +1,9 @@
+# A blocklist in the shape these lists are actually written in: a comment
+# header, an @ on some names, a full profile URL, a duplicate, and three lines
+# that are not handles at all and must be dropped.
+Lucas_xhub
+@Exori_AI
+https://x.com/url_form_ok?s=20
+lucas_xhub
+not a handle!
+this_handle_is_far_too_long_for_x

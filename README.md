@@ -1,14 +1,35 @@
 # Utility Extension
 
-Four personal browser tweaks in one Chrome extension, each with its own on/off
-switch.
+Personal browser tweaks in one Chrome extension, each with its own on/off
+switch in the toolbar popup.
+
+Most of it is aimed at X, so those features share one page in the settings and
+one heading in the popup, and their names drop the "X" that would otherwise
+repeat on every row. The sidebar stays four entries long however many X
+features there are.
+
+**X** - x.com, twitter.com
+
+| Feature | What it does |
+| --- | --- |
+| Hide promoted posts | Removes sponsored posts, and promoted trends from the sidebar |
+| Blocked accounts | Hides posts by accounts on a list you keep or fetch |
+
+**Elsewhere**
 
 | Feature | Where | What it does |
 | --- | --- | --- |
-| Hide X promoted posts | x.com, twitter.com | Removes sponsored posts from the timeline |
-| Clean new tab | New tab page | Blank page with your own wallpaper |
 | URL redirector | Sites you name | Rewrites URLs using rules you write |
 | Blur AI side panels | chatgpt.com, claude.ai, perplexity.ai | Blurs the chat sidebar until you hover it |
+| Clean new tab | New tab page | Blank page with your own wallpaper |
+
+Sharing a page is a layout decision and nothing more. The two X features are
+independent: each is its own settings namespace with its own switch, so any of
+them can be turned off, or deleted, without touching the others.
+`lib/features.js` is the single registry both surfaces render from - `UE_PAGES`
+for the settings rail, `UE_GROUPS` for the popup - so a feature cannot be added
+to one and forgotten on the other, and the jump links on the X page are built
+from it too.
 
 ## Install
 
@@ -25,6 +46,76 @@ Store under the [single purpose policy](https://developer.chrome.com/docs/websto
 which also forbids a new-tab-override extension from having a toolbar button at
 all. Publishing would mean splitting Clean New Tab into its own listing, and the
 rest would still read as multi-purpose.
+
+## Hide X promoted posts
+
+Two rules, in order of how much they can be trusted:
+
+1. The post sits inside `[data-testid="placementTracking"]`, X's own wrapper
+   around promoted content. Tested as an **ancestor** only: X reuses the same
+   testid *inside* ordinary posts for the media player, so asking whether the
+   article *contains* one hides every post with a video in it.
+2. A leaf `<span>` whose text is exactly `Ad`, `Promoted` or `Sponsored`, and
+   which is **not** inside a `[lang]` block. `[lang]` is what X puts on authored
+   text - the post itself, a quoted post, the composer - so this is what keeps
+   the rule off a real post whose own words happen to be "Ad". Without that
+   exclusion the rule misfires, and the misfire is invisible unless you are
+   keeping the log.
+
+### Promoted trends
+
+The sidebar sells space too: a promoted trend sits in the **What's happening**
+card among the real ones, marked "Promoted by …" in X's own chrome. Those are
+hidden as well, from the same feature and with its own checkbox.
+
+Only the one trend goes, never the card around it. The card holds the genuine
+trends as well, and removing the whole thing is the business of an
+interface-cleanup feature, which this is not.
+
+The same `[lang]` rule does the work here. A trending phrase can be any words at
+all, "Promoted" among them, and X marks a trend's phrase with `lang` just as it
+marks a post's text - so a trend actually called *Promoted*, or *Promoted by
+merit*, is left alone while the advertisement above it goes. There are tests for
+both.
+
+A promoted trend is also recorded, named by what it advertises rather than by
+the marker line, and only once however often the sidebar re-renders.
+
+### The record
+
+Every hidden post is recorded with its author, a link back to it, the rule that
+caught it, and the chain of `data-testid` values down to the element that
+triggered it. That last field is the one worth reading: a hit at
+`tweet > User-Name` is a real promoted byline, while one at `tweet > tweetText`
+would be a post whose text merely said "Ad".
+
+## Blocked accounts
+
+Hides posts on x.com by who wrote them, from lists fetched over the network plus
+handles you add yourself. It ships pointed at
+`blockedforaireply.levels.io/api/usernames.txt`, a public list of accounts
+reported for posting AI-generated replies.
+
+A fetched list is somebody else's judgement about other people, so a few
+thousand names will hold some you would not have picked. Three things follow
+from that:
+
+- **The default is to collapse, not to remove.** A blocked post becomes a
+  one-line stub naming the account, which you can click open. Silent removal is
+  available, but you never find out about the false positives you cannot see.
+- **The allowlist wins over every source**, so you can keep a list and still
+  override it without editing it.
+- **The log is on by default.** It is how you find the names you disagree with.
+
+Nothing else from a list is trusted either. Each line is validated against what
+X actually allows in a handle (`[A-Za-z0-9_]{1,15}`) and anything else is
+dropped, so a list can contribute names and nothing more. A leading `@`, a full
+profile URL, `#` comments and blank lines are all accepted. A source that fails
+to fetch keeps the handles it last gave, so one list going down does not empty
+the blocklist - the settings page says which source failed and why.
+
+Posts are matched only on a handle actually read off the byline, and nothing is
+hidden on a blocked account's own profile: you went there on purpose.
 
 ## URL redirector
 
@@ -67,27 +158,94 @@ arrival.
 
 ## Keeping it working
 
-Two features depend on markup owned by someone else. Each one puts the fragile
-part in settings so a break is a settings edit rather than a code change.
+Everything here depends on markup owned by someone else, so each feature puts
+the fragile part in settings: a break should be a settings edit, not a code
+change.
 
-- **X** detects `[data-testid="placementTracking"]` plus exact label text
-  (`Ad`, `Promoted`, `Sponsored`). If X changes its markup, paste a selector
-  into **Extra CSS selectors**.
+- **X promoted posts**: paste a selector into **Extra CSS selectors**, and edit
+  the label list.
+- **Blocked accounts**: add or remove list URLs; nothing about any list is
+  hardcoded except the one it ships pointed at.
 - **Blur panels** finds the sidebar by shape (tall, narrow, pinned to an edge)
   rather than by class name, because these sites ship obfuscated markup. A
   selector box per site overrides it.
+
+### A known limitation of the blur
+
+`filter: blur()` makes an element a containing block, so a `position: fixed`
+descendant stops being positioned against the viewport. These sites do render
+account menus inside the sidebar, and while the panel is blurred such a menu is
+displaced - measured at several hundred pixels in the test fixture.
+
+There is no CSS-only cure: a filter applies to the whole subtree and a
+descendant cannot opt out of its ancestor's. What makes it liveable is that
+reaching the panel removes the blur, by hover or by keyboard focus, and the menu
+snaps back into place. The tests assert that mitigation rather than pretending
+the limitation is not there, and will say so if it ever stops being true.
 
 ## Tests
 
 ```bash
 npm install
-npm test
+npm test            # add -- --headful to watch it run
 ```
 
-Five suites: URL matching, settings merge, redirector rule resolution including
-the loop guards, and DOM-level tests of the X and blur content scripts against
-realistic markup (jsdom). `npm install` is only for the tests - the
+One end-to-end suite, in the browser the extension ships to. Nothing is stubbed:
+a real Chrome starts, this directory is installed as an unpacked extension, the
+real manifest decides what gets injected where, settings go through real
+`chrome.storage`, and the assertions are made on the page you would be looking
+at - mostly on `getComputedStyle`, so the CSS that does the hiding is under test
+and not just the class name that triggers it. The blocklist is fetched over a
+real socket by the real service worker.
+
+The one substitution is the page. x.com needs an account, so
+`test/fixtures/timeline.html` reproduces X's markup and is served under that
+name; `test/fixtures/chat-app.html` does the same as claude.ai for the panel
+blurring, where what matters is geometry rather than markup, and the decoys -
+a short nav, a too-narrow rail - are what make the shape-based detection worth
+believing. These tests prove the extension does what it means to against the markup X
+ships; they cannot prove X still ships it.
+
+Artifacts land in `test/artifacts/`, which is emptied at the start of every
+run: `results.json`, plus screenshots of the timeline, the blurred panel, the
+popup and the X settings page. Emptying it matters - a screenshot left over from an
+earlier run outlives whatever produced it, and reading one as the current state
+sends you chasing a bug that is not there.
+
+`test/fixtures/timeline.html` is written the way React renders, without
+whitespace between elements where that matters. It is not cosmetic: indenting
+the notifications link puts 29 characters of text where the real one has 15,
+which is enough to fall the wrong side of a length cutoff in the count rules and
+hide a real difference.
+
+```bash
+node test/online.js   # checks the live blocklist URL still parses
+```
+
+Kept out of `npm test` so the suite does not fail on a flaky connection.
+
+### A note on loading the extension
+
+Chrome 137 and later ignore `--load-extension`. The suite uses CDP instead,
+through puppeteer's `browser.installExtension()` with `enableExtensions: true`,
+which is the supported replacement. `npm install` is only for the tests - the
 extension itself has no dependencies and no build step.
 
-Loading the extension into Chrome from the command line is not possible to
-automate: Chrome 151 ignores `--load-extension` entirely.
+## What was tried and removed
+
+This started by porting most of [calm x](https://github.com/lauriparonen/calm-x)
+alongside the features that were already here. Hidden engagement counts, the
+quiet notification bell, the notifications-page filter, the interface cleanup
+and the reading themes were all brought over, used, and taken out again. One
+good idea from it survives in the ad hider: excluding `[lang]` blocks, which is
+what tells X's own chrome from anybody's words.
+
+The themes went last and are worth a note. They worked by redefining 204 of X's
+design tokens, which is a lot of surface to keep matched to a site that ships UI
+changes constantly - and on a dark-mode X they half-applied, leaving a light
+timeline beside dark sidebar cards and unreadable menu text. A theme layer is
+either kept current or it is wrong in ways you notice every day.
+
+`UEStore.pruneRemovedNamespaces()` clears the settings each removed feature left
+in sync storage, on install and on update, so none of this is still occupying
+quota. There is a test for it.

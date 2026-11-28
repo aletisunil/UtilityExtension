@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<!-- A stand-in for a chat app's layout, served as claude.ai so the real
+     content script is injected by the real manifest.
+
+     features/blur-panels/content.js finds the side panel by shape rather than
+     by class name - these sites ship obfuscated markup - so what matters here
+     is geometry, not names. The decoys are the point: a short nav, a wide
+     column and a narrow collapsed rail all look like a sidebar by name and
+     must be rejected by measurement. -->
+
+<head>
+  <meta charset="UTF-8">
+  <title>Chat</title>
+  <style>
+    html, body { margin: 0; height: 100%; }
+    body { display: flex; font: 14px/1.4 system-ui, sans-serif; }
+
+    /* The real thing: tall, narrow, pinned to the left edge. */
+    #sidebar {
+      width: 260px;
+      height: 100vh;
+      flex: none;
+      background: #f0f0f3;
+      padding: 12px;
+      box-sizing: border-box;
+    }
+
+    main { flex: 1; padding: 16px; min-width: 0; }
+
+    /* A top bar that calls itself a nav but is short and full width. */
+    #topbar { position: fixed; top: 0; left: 260px; right: 0; height: 48px; background: #fff; }
+
+    /* A collapsed rail: pinned to the right edge and full height, but too
+       narrow to be a panel worth blurring. */
+    #rail { width: 56px; height: 100vh; flex: none; background: #e8e8ea; }
+
+    .msg { margin: 10px 0; }
+  </style>
+</head>
+
+<body>
+  <nav id="sidebar" aria-label="Conversations" data-case="panel">
+    <div class="sidebar-header">Chats</div>
+    <a href="#">Yesterday's thread</a>
+    <a href="#">A long conversation</a>
+    <button id="panel-button">New chat</button>
+
+    <!-- An account menu of the kind these sites render inside the sidebar,
+         positioned against the viewport. filter: blur() turns its ancestor
+         into a containing block, which would move it; this is here to find
+         out whether that actually happens. -->
+    <div id="panel-menu" data-case="fixed-menu"
+         style="position: fixed; right: 24px; top: 24px; width: 180px; height: 90px; background: #fff; border: 1px solid #ccc;">
+      Account menu
+    </div>
+  </nav>
+
+  <nav id="topbar" data-case="decoy-short">Model picker</nav>
+
+  <main data-case="content">
+    <h1>Conversation</h1>
+    <div class="msg" data-case="message">A message in the thread, which must stay readable.</div>
+    <div class="msg">Another message.</div>
+  </main>
+
+  <aside id="rail" data-case="decoy-narrow" aria-label="Collapsed"></aside>
+</body>
+
+</html>
