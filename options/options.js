@@ -128,9 +128,20 @@
 
   // -------------------------------------------------------- master toggles
 
+  /* Subscribed, not read once. The popup writes the same switches, so a
+     page that only read them at load sat there showing a feature as on after
+     it had been turned off next door - and the switch it showed was the one
+     the user would reach for next. Every content script already follows
+     storage this way; this page was the one surface that did not.
+
+     Only the switches. The textareas beside them are left reading once on
+     purpose: replacing the text under a cursor mid-edit would be worse than
+     showing it stale, and the lists have no second writer. */
   document.querySelectorAll('[data-toggle]').forEach(function (input) {
     var ns = input.dataset.toggle;
-    UEStore.get(ns).then(function (value) { input.checked = !!value.enabled; });
+    function show(value) { input.checked = !!value.enabled; }
+    UEStore.get(ns).then(show);
+    UEStore.subscribe(ns, show);
     input.addEventListener('change', function () {
       UEStore.set(ns, { enabled: input.checked })
         .then(function () { say(input.checked ? 'Enabled' : 'Disabled'); });

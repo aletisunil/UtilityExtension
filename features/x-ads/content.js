@@ -4,6 +4,11 @@
 
   var HIDDEN_CLASS = 'ue-x-hidden';
   var SEEN_ATTR = 'data-ue-x-seen';
+  /* Recorded already. Separate from SEEN_ATTR, and deliberately not cleared
+     when the posts are judged again: the two answer different questions.
+     SEEN_ATTR is "is this hidden", which a settings change invalidates;
+     this is "is this in the log", which a settings change does not. */
+  var LOGGED_ATTR = 'data-ue-x-logged';
   /* X's own wrapper around promoted content. The most durable hook available;
      the class names around it are obfuscated and change constantly.
      Only ever tested as an ANCESTOR of the article. X reuses this same testid
@@ -211,7 +216,18 @@
     }
   }
 
+  /* Once per element per page.
+
+     The store dedupes a log by permalink, which covers the same post seen in
+     two tabs - but a promoted unit often has no permalink at all, because it
+     exists only inside the timeline and has no page of its own, and those
+     are kept rather than collapsed into one another. So every re-judge used
+     to add another row for each of them: turning the feature off and on
+     again, or adding one ad label, recorded the whole screen a second time.
+     The element is the same element, so it is what the marker goes on. */
   function record(article, reason) {
+    if (article.hasAttribute(LOGGED_ATTR)) return;
+    article.setAttribute(LOGGED_ATTR, reason.rule);
     pending.push(entryFor(article, reason));
     if (!flushTimer) flushTimer = setTimeout(flush, 500);
   }
@@ -261,7 +277,11 @@
     document.querySelectorAll('[' + SEEN_ATTR + ']').forEach(function (el) {
       el.removeAttribute(SEEN_ATTR);
     });
-    loggedTrends = Object.create(null);
+    /* loggedTrends and LOGGED_ATTR are left alone on purpose. They are the
+       record of what has been reported, not of what is hidden, and a trend
+       carries no permalink for the store to dedupe on - so clearing them
+       here is what logged the same promoted trend again on every settings
+       change, once per change, for as long as the tab stayed open. */
     hiddenCount = 0;
   }
 

@@ -78,7 +78,15 @@ merit*, is left alone while the advertisement above it goes. There are tests for
 both.
 
 A promoted trend is also recorded, named by what it advertises rather than by
-the marker line, and only once however often the sidebar re-renders.
+the marker line, and only once however often the sidebar re-renders - or
+however often you change a setting. Those two are not the same guard. The log
+dedupes on the permalink, which covers the same post seen in two tabs, and a
+promoted trend has no permalink by design while a promoted unit often has none
+either. So the page keeps its own record of what it has reported, and a
+settings change deliberately does not clear it: judging every post again is
+about what is hidden, not about what has already been written down. Without
+that split, turning the feature off and on again recorded the whole screen a
+second time.
 
 ### The record
 
@@ -237,6 +245,44 @@ And Chrome holds at most 1000 regex rules, so a list past that has its tail left
 off rather than letting the whole set be refused; settings says when this
 happens. Those names still come off a link that also carries one that fits.
 
+## How a setting is stored
+
+Everything goes through `UEStore.set(namespace, patch)` in `lib/storage.js`, and
+two properties of it matter more than they look.
+
+**A write stores the keys it was given, and nothing else.** Reads fill in any
+key that is missing from the shipped defaults, so a setting added in a later
+version appears without a migration step - and that only works while the
+missing keys stay missing. `set` used to merge its patch over the *filled-in*
+value, which put the whole of `UE_DEFAULTS` into sync storage on the first
+write. Since a stored list is returned as-is, that copy then shadowed the
+shipped one for good: flipping the Clean links switch froze its 33 tracking
+parameters, 7 host pairings and 5 skipped hosts at whatever version that
+machine had, and no later release could add to any of them. The same froze the
+ad labels and the blocklist sources. Nothing said so - the switch, the lists
+and the rule count all looked right.
+
+`UEStore.pruneDefaultedKeys()` is the migration for anyone already carrying
+that copy. On install and on update it drops every stored key whose value is
+still exactly the shipped default, which hands those features back to the
+defaults; a key the user actually changed no longer matches one and stays.
+
+**Writes to one namespace are serialised.** `set` is a read-modify-write, and
+two landing together each read the namespace before the other wrote it, so one
+patch was lost whole. The settings page issues pairs like that routinely: a
+debounced list save landing beside a checkbox change is two writes inside one
+storage round trip. Serialised per context, which is as much as a page can
+promise - `chrome.storage` has nothing to lock with - but the narrowed patch is
+most of the fix on its own. Two pages racing can now cost one key at worst,
+where it used to cost every list in the namespace.
+
+The three writing surfaces - the settings page, the popup and the new tab page
+- all **follow** storage rather than trusting their first read. The settings
+page did not, so a feature turned off in the popup still showed as on there,
+which is the switch you would reach for next. Its textareas still read once on
+purpose: replacing text under a cursor mid-edit is worse than showing it stale,
+and the lists have no second writer.
+
 ## Keeping it working
 
 Everything here depends on markup owned by someone else, so each feature puts
@@ -249,7 +295,16 @@ change.
   hardcoded except the one it ships pointed at.
 - **Blur panels** finds the sidebar by shape (tall, narrow, pinned to an edge)
   rather than by class name, because these sites ship obfuscated markup. A
-  selector box per site overrides it.
+  selector box per site overrides it. It re-detects on every route change, and
+  the signal for that has to come from the service worker: `history.pushState`
+  lives in the page's own JavaScript world, and a content script runs in an
+  isolated one, so patching `history` there patches the copy the page never
+  calls. `lib/navigation.js` watches `chrome.webNavigation` instead and tells
+  the tab, filtered to the hosts read out of the manifest so it cannot drift
+  from what is actually injected. This was wrong for a while and invisible,
+  because the mutation observer beside it catches the DOM churn a route change
+  usually brings; a route that only restyles the layout brings none, and the
+  suite now drives exactly that one.
 - **Clean links**: every parameter name is in settings. A site that starts
   using a new tracking parameter is one line in a textarea, and a site this
   breaks is one line removed. If Chrome ever declines the rules, the clean
@@ -326,6 +381,23 @@ whitespace between elements where that matters. It is not cosmetic: indenting
 the notifications link puts 29 characters of text where the real one has 15,
 which is enough to fall the wrong side of a length cutoff in the count rules and
 hide a real difference.
+
+Every handle in it is a length X would actually allow. That is not cosmetic
+either, and it is the more useful lesson. The two promoted accounts were named
+at 16 and 18 characters; X caps a handle at 15 and `lib/x-post.js` enforces
+that, so `permalinkOf` returned `""` for every promoted post in the suite. The
+log's dedupe is keyed on the permalink, so with no permalink anywhere it was
+never once exercised - which is how a bug that recorded the whole screen again
+on every settings change sat behind a green suite. A fixture that is
+unrealistic in a way the code cares about does not fail; it stops asking.
+
+```bash
+node test/repro-bugs.js   # the five bugs that were found by reading it
+```
+
+Kept because it is the record of a fix rather than a guard on it. It drives
+each of those five end to end - six claims failed when it was written, none do
+now - and the guards themselves live in `npm test` where they will run again.
 
 ```bash
 node test/online.js   # checks the live blocklist URL still parses

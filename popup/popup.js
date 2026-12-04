@@ -40,6 +40,12 @@
       UEStore.set(feature.ns, { enabled: input.checked });
     });
 
+    // The settings page writes these too, and it can be open behind the
+    // popup, so the row follows storage rather than trusting its first read.
+    UEStore.subscribe(feature.ns, function (value) {
+      input.checked = !!value.enabled;
+    });
+
     li.appendChild(info);
     li.appendChild(label);
     return li;

@@ -35,6 +35,18 @@
        narrow to be a panel worth blurring. */
     #rail { width: 56px; height: 100vh; flex: none; background: #e8e8ea; }
 
+    /* The panel the layout promotes after a route change. Present from the
+       start and off screen, so revealing it changes no node - only styles. */
+    #projects {
+      display: none;
+      width: 300px;
+      height: 100vh;
+      flex: none;
+      background: #eef0f6;
+      padding: 12px;
+      box-sizing: border-box;
+    }
+
     .msg { margin: 10px 0; }
   </style>
 </head>
@@ -65,6 +77,30 @@
   </main>
 
   <aside id="rail" data-case="decoy-narrow" aria-label="Collapsed"></aside>
+
+  <aside id="projects" data-case="panel-after-route" aria-label="Projects">
+    <div class="sidebar-header">Projects</div>
+    <a href="#">A project</a>
+  </aside>
+
+  <!-- A route change of the kind that has no DOM churn in it.
+
+       These apps re-lay out on navigation: the conversation list collapses to
+       a rail and another panel takes the edge. Done in styles, with both
+       elements already in the document, so no node is added or removed and
+       the content script's mutation observer - childList and subtree only -
+       sees nothing at all. The only signal that this happened is the history
+       entry, which is what UEDom.onNavigate is for.
+
+       Called from the page's own world, which is the point: a content script
+       cannot see a pushState made here by patching its own copy of history. -->
+  <script>
+    window.routeToProjects = function () {
+      document.getElementById('sidebar').style.width = '56px';
+      document.getElementById('projects').style.display = 'block';
+      history.pushState({}, '', '/projects');
+    };
+  </script>
 </body>
 
 </html>

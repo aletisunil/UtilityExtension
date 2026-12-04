@@ -530,6 +530,55 @@ async function main() {
       !logs.ads.some(e => ['@grace_example', '@alan_example', '@ada_example'].includes(e.handle)),
       JSON.stringify(logs.ads.map(e => e.handle)));
 
+    /* A promoted post is recorded with the link back to it.
+
+       Worth asserting because the fixture got this wrong and hid the bug
+       below. Its two promoted accounts were named at 16 and 18 characters; X
+       caps a handle at 15 and lib/x-post.js enforces that, so permalinkOf
+       returned "" for every promoted post in the suite, the log's dedupe was
+       never once exercised, and the settings page would have shown both as
+       having no page of their own. */
+    check('a promoted post is recorded with its permalink',
+      logs.ads.filter(e => !/^promotedTrend/.test(e.rule))
+        .every(e => /^https:\/\/x\.com\/[A-Za-z0-9_]{1,15}\/status\/\d+$/.test(e.permalink)),
+      JSON.stringify(logs.ads.map(e => e.permalink)));
+    check('...under the whole handle, not a truncated one',
+      logs.ads.some(e => e.handle === '@bigbrand_ex'),
+      JSON.stringify(logs.ads.map(e => e.handle)));
+
+    /* REGRESSION: a settings change must not record the screen again.
+
+       The log dedupes on the permalink, so a post with a page of its own was
+       safe. A promoted trend has no permalink by design and a promoted unit
+       often has none either, and x-ads' apply() cleared the page's own record
+       of what it had reported before scanning again - so every edit to any
+       xAds setting added another row for each of them. Three edits, three
+       copies, for as long as the tab stayed open.
+
+       Two edits here, of the two kinds there are: the master switch off and
+       on, and a change to a list that alters what counts as promoted. */
+    await optionsPage.evaluate(async () => {
+      await window.UEStore.set('xAds', { enabled: false });
+    });
+    await page.evaluate(() => new Promise(r => setTimeout(r, 400)));
+    await optionsPage.evaluate(async () => {
+      await window.UEStore.set('xAds', { enabled: true });
+    });
+    await page.evaluate(() => new Promise(r => setTimeout(r, 400)));
+    await optionsPage.evaluate(async () => {
+      await window.UEStore.set('xAds', { labels: ['Ad', 'Promoted', 'Sponsored', 'Werbung'] });
+    });
+    await page.evaluate(() => new Promise(r => setTimeout(r, 900)));
+
+    const adsAgain = await optionsPage.evaluate(() => window.UEStore.logs.xAds.get());
+    eq('a settings change does not record what is already recorded',
+      adsAgain.length, logs.ads.length);
+    const trendsAgain = adsAgain.filter(e => /^promotedTrend/.test(e.rule));
+    eq('...so the promoted trend is still one row', trendsAgain.length, 1);
+    check('...and the posts are still hidden after being judged again',
+      (await snapshot(page)).rows.promotedWrapper === false,
+      'the promoted post came back');
+
     /* ---------------- blurred side panels (features/blur-panels)
 
        A different site, so a page of its own. The panel is found by shape -
@@ -556,6 +605,7 @@ async function main() {
       };
       return {
         panel: of('panel'),
+        routePanel: of('panel-after-route'),
         content: of('content'),
         shortNav: of('decoy-short'),
         narrowRail: of('decoy-narrow'),
@@ -702,6 +752,37 @@ async function main() {
 
     await chat.evaluate(() => document.getElementById('panel-button').blur());
     await chat.evaluate(() => new Promise(r => setTimeout(r, 300)));
+
+    /* ---------------- a route change the mutation observer cannot see
+
+       REGRESSION. UEDom.onNavigate wrapped history.pushState and listened for
+       its own event, and it never fired once: a content script's `history` is
+       its isolated world's own wrapper, so the function it replaced was the
+       copy the page never calls. Nothing looked broken, because the mutation
+       observer beside it catches the DOM churn a route change usually brings.
+
+       This is the route that brings none. The fixture collapses the sidebar
+       and reveals another panel in styles alone, with both elements already in
+       the document, then pushes a history entry - exactly what these apps do
+       when they re-lay out. No node is added or removed, so childList and
+       subtree see nothing, and the only signal is the history entry. Without
+       onNavigate working, the collapsed 56px rail stays blurred and the panel
+       that replaced it is left sharp.
+
+       The pointer has to come off the right edge first: the new panel lands
+       there, and hover reveal would unblur it for the wrong reason. */
+    await chat.mouse.move(500, 400);
+    await chat.evaluate(() => window.routeToProjects());
+    await chat.evaluate(() => new Promise(r => setTimeout(r, 700)));
+    c = await readChat();
+
+    check('a route change that only restyles the layout is still noticed',
+      c.routePanel.tagged && /blur\(/.test(c.routePanel.blurred),
+      JSON.stringify(c.routePanel));
+    check('...and the panel it collapsed is released',
+      !c.panel.tagged && c.panel.blurred === 'none', JSON.stringify(c.panel));
+    check('...leaving one element blurred, not both', c.tagCount === 1,
+      `${c.tagCount} tagged`);
 
     await chat.screenshot({ path: path.join(ARTIFACTS, 'blur-panels.png') });
     await chat.close();
@@ -1187,6 +1268,120 @@ async function main() {
     await optionsPage.screenshot({
       path: path.join(ARTIFACTS, 'options-cleanlinks.png'), fullPage: true });
 
+    /* ---------------- how a setting is written
+
+       The one function every surface writes through, and it had the widest
+       bug in here. Checked from an extension page, which is where all three
+       writing surfaces run. */
+
+    console.log('\n--- writing a setting (lib/storage.js) ---');
+
+    /* REGRESSION: a write stores the keys it was given and nothing else.
+
+       set() merged its patch over get(), and get() fills in every default -
+       so the first write to a namespace put the whole of UE_DEFAULTS into
+       sync storage. withDefaults returns a stored list as-is, so that copy
+       then shadowed the shipped one for good: flipping the Clean links switch
+       froze its 33 tracking parameters, its 7 host pairings and its 5 skipped
+       hosts at the version that machine happened to have, and no later
+       release could add to any of them. Nothing said so. The switch, the
+       lists and the rule count all looked exactly right. */
+    const written = await optionsPage.evaluate(async () => {
+      await chrome.storage.sync.remove('cleanlinks');
+      await window.UEStore.set('cleanlinks', { enabled: false });
+      await window.UEStore.set('cleanlinks', { enabled: true });
+      const stored = (await chrome.storage.sync.get('cleanlinks')).cleanlinks;
+      const merged = await window.UEStore.get('cleanlinks');
+      return { storedKeys: Object.keys(stored), merged: merged.global.length };
+    });
+    check('a toggle stores the switch and not the lists behind it',
+      written.storedKeys.join(',') === 'enabled', JSON.stringify(written.storedKeys));
+    check('...while the shipped list is still what the feature reads',
+      written.merged > 25, `${written.merged} names`);
+
+    /* So a name added to the shipped list in a later release reaches someone
+       who has already used the extension. Added to UE_DEFAULTS in this page's
+       own copy, which is what a new version amounts to from storage's side. */
+    const reaches = await optionsPage.evaluate(async () => {
+      window.UE_DEFAULTS.cleanlinks.global.push('new_tracker_from_a_later_release');
+      const merged = await window.UEStore.get('cleanlinks');
+      const found = merged.global.includes('new_tracker_from_a_later_release');
+      /* Put the shipped list back before anything else reads it. This also
+         has to be a list of its own: get() used to hand back UE_DEFAULTS's
+         own array, so popping here emptied what had just been measured. */
+      window.UE_DEFAULTS.cleanlinks.global.pop();
+      return { found, aCopy: merged.global !== window.UE_DEFAULTS.cleanlinks.global };
+    });
+    check('a tracker name added in a later release reaches a user who has one stored',
+      reaches.found, `present in the effective list: ${reaches.found}`);
+    check('...and what get() hands back is a copy, not the shipped list itself',
+      reaches.aCopy, 'a caller editing it would have edited UE_DEFAULTS');
+
+    /* REGRESSION: two writes to one namespace at once both land.
+
+       set() is a read-modify-write and nothing serialised it, so two of them
+       starting together each read the namespace before the other wrote, and
+       the later write won whole. The settings page issues pairs like this
+       routinely - a debounced list save landing beside a checkbox change. */
+    const both = await optionsPage.evaluate(async () => {
+      await chrome.storage.sync.set({ xAds: { enabled: true } });
+      await Promise.all([
+        window.UEStore.set('xAds', { labels: ['Ad', 'Promoted', 'Werbung'] }),
+        window.UEStore.set('xAds', { log: false })
+      ]);
+      const stored = (await chrome.storage.sync.get('xAds')).xAds;
+      return { labels: stored.labels, log: stored.log };
+    });
+    check('a list saved at the same moment as a checkbox keeps both',
+      (both.labels || []).includes('Werbung') && both.log === false,
+      JSON.stringify(both));
+
+    /* The migration for everyone who already has a frozen copy. Dropping only
+       the keys that still match the shipped default hands those back; a key
+       the user actually changed does not match one and stays. */
+    const unfrozen = await optionsPage.evaluate(async () => {
+      await chrome.storage.sync.set({
+        cleanlinks: {
+          enabled: true,
+          global: window.UE_DEFAULTS.cleanlinks.global.slice(),
+          skip: ['a-host-the-user-added.test']
+        }
+      });
+      const dropped = await window.UEStore.pruneDefaultedKeys();
+      const stored = (await chrome.storage.sync.get('cleanlinks')).cleanlinks;
+      const merged = await window.UEStore.get('cleanlinks');
+      return { dropped, storedKeys: Object.keys(stored), skip: merged.skip };
+    });
+    check('a stored copy of the shipped list is handed back to the default',
+      unfrozen.dropped.includes('cleanlinks.global') &&
+        !unfrozen.storedKeys.includes('global'),
+      JSON.stringify(unfrozen));
+    check('...and a list the user actually changed is left alone',
+      unfrozen.skip.join(',') === 'a-host-the-user-added.test',
+      JSON.stringify(unfrozen.skip));
+    check('...so it is not among the keys the prune dropped',
+      !unfrozen.dropped.includes('cleanlinks.skip'), JSON.stringify(unfrozen.dropped));
+
+    /* REGRESSION: the settings page follows a change made in the popup.
+
+       It read every switch once at load and never subscribed, so a feature
+       turned off in the popup still showed as on here - and this is the
+       switch the user reaches for next. Every content script already followed
+       storage; this page was the one surface that did not. */
+    const followed = await optionsPage.evaluate(async () => {
+      const input = document.querySelector('[data-toggle="blurPanels"]');
+      await window.UEStore.set('blurPanels', { enabled: true });
+      await new Promise(r => setTimeout(r, 250));
+      const before = input.checked;
+      // What the popup's own switch does, written from elsewhere.
+      await window.UEStore.set('blurPanels', { enabled: false });
+      await new Promise(r => setTimeout(r, 400));
+      return { before, after: input.checked };
+    });
+    check('a switch turned off elsewhere shows as off on the settings page',
+      followed.before === true && followed.after === false, JSON.stringify(followed));
+    await optionsPage.evaluate(() => window.UEStore.set('blurPanels', { enabled: true }));
+
     /* ---------------- settings left behind by a removed feature */
 
     console.log('\n--- cleaning up after a removed feature ---');
@@ -1273,12 +1468,25 @@ async function main() {
       target.browserContext();
       sw.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
       const state = await sw.evaluate(() => ({
-        modules: ['UERedirector', 'UECleanLinks', 'UEXAdsLog', 'UEXBlocklist']
+        modules: ['UENavigation', 'UERedirector', 'UECleanLinks', 'UEXAdsLog', 'UEXBlocklist']
           .filter(m => typeof self[m] === 'object'),
-        store: typeof self.UEStore.logs.cleanlinks.append
+        store: typeof self.UEStore.logs.cleanlinks.append,
+        /* The route reporter's hosts are read out of the manifest rather than
+           written again in JavaScript, so the filter cannot drift from what
+           the extension actually injects into. If a content script is added
+           for a new host, this list grows with it. */
+        routeHosts: self.UENavigation.hostsFromManifest(),
+        manifestHosts: (chrome.runtime.getManifest().content_scripts || [])
+          .flatMap(e => e.matches)
+          .map(p => (p.split('://')[1] || '').split('/')[0].replace(/^\*\./, ''))
       }));
       check('every background module came up in the worker',
-        state.modules.length === 4, JSON.stringify(state.modules));
+        state.modules.length === 5, JSON.stringify(state.modules));
+      check('the route reporter watches exactly the hosts the manifest injects into',
+        state.routeHosts.length > 0 &&
+          state.manifestHosts.every(h => state.routeHosts.includes(h)),
+        `watching ${JSON.stringify(state.routeHosts)}, manifest has ` +
+        `${JSON.stringify([...new Set(state.manifestHosts)])}`);
       check('nothing logged an error in the service worker',
         errors.length === 0, JSON.stringify(errors));
     }
