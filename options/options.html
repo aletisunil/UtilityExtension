@@ -243,26 +243,67 @@
         </div>
       </section>
 
-      <!-- ------------------------------------------------ clean tab -->
-      <section id="pane-cleantab" class="pane">
+      <!-- ---------------------------------------------- clean links -->
+      <section id="pane-cleanlinks" class="pane">
         <header class="pane-head">
           <div>
-            <h2>Clean new tab</h2>
-            <p class="sub">Replaces the new tab page with a blank one and your own wallpaper.</p>
+            <h2>Clean links</h2>
+            <p class="sub">Takes tracking parameters out of a URL before the request leaves the browser,
+              on every site.</p>
           </div>
-          <label class="switch"><input type="checkbox" data-toggle="cleantab"><span class="track"></span></label>
+          <label class="switch"><input type="checkbox" data-toggle="cleanlinks"><span class="track"></span></label>
         </header>
 
-        <p class="hint">The toggle controls the wallpaper. The new tab page itself stays replaced for as long
-          as the extension is enabled - that part is fixed at install time by Chrome, not by a setting.</p>
+        <p class="hint">A parameter is removed only because it is named below, so a name this extension has
+          never heard of is always left alone. That is what makes a rule that runs on the whole web safe:
+          the way a blanket list goes wrong is a broken link on a site nobody tested, and nobody ever finds
+          out which parameter did it.</p>
 
         <div class="field">
-          <label>Wallpaper</label>
-          <div id="wallpaper-preview" class="preview">No wallpaper set.</div>
+          <label for="cl-global">Remove everywhere</label>
+          <p class="hint">One per line. These are safe on any host: the <code>utm_*</code> analytics
+            convention, which is pasted in by whoever shared the link, and per-vendor click identifiers
+            like <code>fbclid</code> and <code>gclid</code>, which are keyed to where the click came from
+            rather than to where it lands.</p>
+          <textarea id="cl-global" rows="8" spellcheck="false"
+            placeholder="utm_source&#10;fbclid"></textarea>
+        </div>
+
+        <div class="field">
+          <label>Remove on one site only</label>
+          <p class="hint">For short names that mean different things on different sites. <code>si</code> is
+            a share token on YouTube, but <code>t</code> there is a timestamp - remove that one everywhere
+            and every link to a moment in a video quietly stops working. Hosts cover their own subdomains.</p>
+          <div id="cl-scoped" class="rules"></div>
           <div class="row-actions">
-            <button id="wallpaper-clear" class="btn ghost">Remove wallpaper</button>
+            <button id="cl-add-scope" class="btn ghost">Add a pairing</button>
           </div>
-          <p class="hint">Upload from the button in the bottom-right corner of a new tab.</p>
+        </div>
+
+        <div class="field">
+          <label for="cl-skip">Never clean these sites</label>
+          <p class="hint">One host per line. Nothing is touched here, whatever the lists above say. Sign-in,
+            consent and payment flows carry live state in the query string, and a stripped parameter there
+            is not a tidier URL - it is a failed login with nothing on screen to explain it.</p>
+          <textarea id="cl-skip" rows="5" spellcheck="false"
+            placeholder="accounts.google.com"></textarea>
+        </div>
+
+        <p id="cl-rejected" class="hint" hidden></p>
+
+        <div class="field">
+          <label class="check"><input type="checkbox" id="cl-log"> Keep a list of cleaned links</label>
+          <p class="hint">Records the address you asked for, the one you were sent to, and the parameters
+            that went missing in between. A rewrite you cannot inspect is the kind of thing that breaks one
+            link a month with no way to trace it. The last 200 are kept, on this device only.</p>
+        </div>
+
+        <div class="field">
+          <div class="log-head">
+            <label for="cl-log-list">Cleaned links <span id="cl-log-count" class="value"></span></label>
+            <button id="cl-log-clear" class="btn ghost">Clear list</button>
+          </div>
+          <div id="cl-log-list" class="log"></div>
         </div>
       </section>
     </main>

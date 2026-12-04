@@ -64,20 +64,31 @@ const LIST_FIXTURE = path.join(__dirname, 'fixtures', 'blocklist.txt');
 function serveList() {
   const body = fs.readFileSync(LIST_FIXTURE, 'utf8');
   let hits = 0;
+  /* Every other request, with the host and the full target it arrived with.
+     Clean links is judged on this and not on the address bar: the claim it
+     makes is that the tracking parameters never reach the server, and the
+     only place that can be checked is at the server. */
+  const seen = [];
   const server = http.createServer((req, res) => {
-    if (req.url !== '/blocklist.txt') {
-      res.writeHead(404).end('');
+    if (req.url === '/blocklist.txt') {
+      hits++;
+      res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
+      res.end(body);
       return;
     }
-    hits++;
-    res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
-    res.end(body);
+    seen.push({ host: (req.headers.host || '').split(':')[0], target: req.url });
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    res.end('<!doctype html><title>page</title><p>served</p>');
   });
   return new Promise(resolve => {
     server.listen(0, '127.0.0.1', () => resolve({
       server,
+      port: server.address().port,
       url: `http://127.0.0.1:${server.address().port}/blocklist.txt`,
-      hitCount: () => hits
+      hitCount: () => hits,
+      seen,
+      // The last request for a host, which is the one a navigation just made.
+      lastFor: (host) => [...seen].reverse().find(r => r.host === host) || null
     }));
   });
 }
@@ -121,7 +132,15 @@ async function launch() {
     // chrome-headless-shell does not, so it must not be used here.
     headless: !HEADFUL,
     enableExtensions: true,
-    args: ['--no-first-run', '--no-default-browser-check']
+    args: [
+      '--no-first-run',
+      '--no-default-browser-check',
+      /* Clean links decides what to strip from the hostname, so testing it
+         against 127.0.0.1 would test nothing: the scoped lists and the skip
+         list are keyed to names. .test is reserved for exactly this, so these
+         names can never collide with a real site. */
+      '--host-resolver-rules=MAP *.test 127.0.0.1'
+    ]
   });
 }
 
@@ -290,6 +309,16 @@ async function main() {
     const optionsPage = await seed(browser, id, {
       settings: {
         xAds: { enabled: true },
+        cleanlinks: {
+          enabled: true,
+          log: true,
+          global: ['utm_source', 'utm_medium', 'fbclid'],
+          scoped: [
+            { hosts: ['videos.test'], params: ['si'] },
+            { hosts: ['shop.test'], params: ['ref'] }
+          ],
+          skip: ['login.test']
+        },
         xBlocklist: {
           enabled: true,
           action: 'collapse',
@@ -615,6 +644,206 @@ async function main() {
     await chat.screenshot({ path: path.join(ARTIFACTS, 'blur-panels.png') });
     await chat.close();
 
+    /* ---------------- clean links (features/cleanlinks)
+
+       Driven as a real navigation against a real server, because the claim
+       this feature makes is about the request and not about the address bar.
+       A rewrite that only fixed what the user sees would leave the tracker
+       with the hit it wanted, and every assertion here would still pass if it
+       were made on location.href. They are made on what arrived instead. */
+
+    console.log('\n--- clean links (features/cleanlinks) ---');
+
+    const visit = async (url) => {
+      const tab = await browser.newPage();
+      await tab.goto(url, { waitUntil: 'load' });
+      const landed = tab.url();
+      await tab.close();
+      return landed;
+    };
+
+    const base = (host) => `http://${host}:${list.port}`;
+
+    const dirty = `${base('news.test')}/article?utm_source=newsletter&utm_medium=email&id=7`;
+    const landedNews = await visit(dirty);
+    const gotNews = list.lastFor('news.test');
+
+    check('the tracking parameters never reach the server',
+      gotNews && !/utm_source|utm_medium/.test(gotNews.target), JSON.stringify(gotNews));
+    check('...and the parameter the page actually needs does',
+      gotNews && /(^|[?&])id=7(&|$)/.test(gotNews.target), JSON.stringify(gotNews));
+    check('...and the address bar agrees with what was sent',
+      landedNews === `${base('news.test')}/article?id=7`, landedNews);
+
+    /* The whole point of the host-scoped list. "si" is a share token on a
+       video host and goes; "t" is a timestamp on the same host and stays. A
+       global list holding "t" would break every link to a moment in a video,
+       and nobody would connect the two. */
+    const landedVideo = await visit(`${base('videos.test')}/watch?si=Hk7Ab9&t=90`);
+    const gotVideo = list.lastFor('videos.test');
+    check('a host-scoped parameter is removed on its own host',
+      gotVideo && !/[?&]si=/.test(gotVideo.target), JSON.stringify(gotVideo));
+    check('...while a short name that means something there survives',
+      gotVideo && /[?&]t=90(&|$)/.test(gotVideo.target), JSON.stringify(gotVideo));
+    eq('...leaving the link to that moment intact',
+      landedVideo, `${base('videos.test')}/watch?t=90`);
+
+    // The same name, on a host it was not paired with, is not a tracker.
+    const landedOther = await visit(`${base('news.test')}/watch?si=Hk7Ab9`);
+    eq('the same name on another host is left alone',
+      landedOther, `${base('news.test')}/watch?si=Hk7Ab9`);
+
+    // Deny by default: a name on no list is never touched, however it looks.
+    const landedUnknown = await visit(`${base('news.test')}/p?ref=sidebar&trk=9`);
+    eq('a parameter on no list is never removed',
+      landedUnknown, `${base('news.test')}/p?ref=sidebar&trk=9`);
+
+    /* The skip list wins outright. A sign-in flow keeps even a parameter that
+       is on the global list, because a stripped parameter there is a failed
+       login with nothing on screen to explain it. */
+    const landedLogin = await visit(`${base('login.test')}/oauth?utm_source=mail&state=xyz`);
+    const gotLogin = list.lastFor('login.test');
+    check('a skipped host keeps everything, global list included',
+      gotLogin && /utm_source=mail/.test(gotLogin.target) && /state=xyz/.test(gotLogin.target),
+      JSON.stringify(gotLogin));
+    eq('...and is not redirected at all',
+      landedLogin, `${base('login.test')}/oauth?utm_source=mail&state=xyz`);
+
+    // A URL with nothing to remove must not be redirected to itself.
+    const landedClean = await visit(`${base('news.test')}/plain?id=7`);
+    eq('an already-clean URL is passed straight through',
+      landedClean, `${base('news.test')}/plain?id=7`);
+
+    /* Several trackers on one URL go in a single rewrite, not one redirect
+       each: the rule names every parameter it can remove, so the browser is
+       not sent round the loop five times for five parameters. */
+    const landedMany = await visit(
+      `${base('news.test')}/many?utm_source=a&id=1&utm_medium=b&fbclid=c`);
+    eq('several trackers on one URL go together',
+      landedMany, `${base('news.test')}/many?id=1`);
+
+    const clLog = await optionsPage.evaluate(() => window.UEStore.logs.cleanlinks.get());
+    const newsEntry = clLog.find(e => e.url.includes('/article'));
+    check('the log records what was taken out of which link',
+      newsEntry && newsEntry.removed.includes('utm_source') &&
+      newsEntry.removed.includes('utm_medium'),
+      JSON.stringify(newsEntry));
+    check('...and what was left on it',
+      newsEntry && newsEntry.kept.includes('id'), JSON.stringify(newsEntry));
+    check('a skipped host is not recorded as cleaned',
+      !clLog.some(e => e.url.includes('login.test')),
+      JSON.stringify(clLog.map(e => e.url)));
+
+    /* The two halves have to agree. The rules do the cleaning and the pure
+       function writes the log, and they are built from the same config by the
+       same module - but nothing forces that, and a drift between them is
+       invisible: the URL still comes out clean while the log quietly describes
+       a different edit. This is the check that would have caught it. */
+    const worker = await (browser.targets()
+      .find(t => t.type() === 'service_worker')).worker();
+    const agreed = await worker.evaluate(async (port) => {
+      const cfg = await self.UEStore.get('cleanlinks');
+      const probe = (url) => {
+        const out = self.UECleanLinks.clean(url, cfg);
+        return { url: out.url, removed: out.removed, kept: out.kept };
+      };
+      return {
+        news: probe(`http://news.test:${port}/article?utm_source=newsletter&utm_medium=email&id=7`),
+        video: probe(`http://videos.test:${port}/watch?si=Hk7Ab9&t=90`),
+        rules: (await chrome.declarativeNetRequest.getDynamicRules()).length
+      };
+    }, list.port);
+
+    eq('the log half lands on the same URL the rules produced',
+      agreed.news.url, `${base('news.test')}/article?id=7`);
+    check('...naming exactly what it took out',
+      agreed.news.removed.join(',') === 'utm_source,utm_medium' &&
+      agreed.news.kept.join(',') === 'id', JSON.stringify(agreed.news));
+    eq('...and it is host-aware in the same way',
+      agreed.video.url, `${base('videos.test')}/watch?t=90`);
+    check('the rules are installed in Chrome, not just computed',
+      agreed.rules > 0, `${agreed.rules} dynamic rules`);
+
+    /* Shrinking the lists has to shrink the rule set. A rebuild that cleared
+       a fixed span of ids would leave the tail of a longer previous set
+       installed, and those rules would go on rewriting URLs with nothing in
+       settings left to explain it. */
+    const shrunk = await worker.evaluate(async () => {
+      const big = { enabled: true, log: true, skip: [], scoped: [], global: [] };
+      for (let i = 0; i < 400; i++) big.global.push('trk_' + i);
+      await self.UEStore.set('cleanlinks', big);
+      await new Promise(r => setTimeout(r, 600));
+      const many = (await chrome.declarativeNetRequest.getDynamicRules()).length;
+
+      await self.UEStore.set('cleanlinks', {
+        enabled: true, log: true, skip: [], scoped: [], global: ['utm_source']
+      });
+      await new Promise(r => setTimeout(r, 600));
+      const few = await chrome.declarativeNetRequest.getDynamicRules();
+      const out = { many, few: few.length, params: few.flatMap(r =>
+        r.action.redirect.transform.queryTransform.removeParams) };
+
+      // Put the seeded lists back: the checks after this one, and the
+      // screenshot, are written against them.
+      await self.UEStore.set('cleanlinks', {
+        enabled: true,
+        log: true,
+        global: ['utm_source', 'utm_medium', 'fbclid'],
+        scoped: [
+          { hosts: ['videos.test'], params: ['si'] },
+          { hosts: ['shop.test'], params: ['ref'] }
+        ],
+        skip: ['login.test']
+      });
+      await new Promise(r => setTimeout(r, 600));
+      return out;
+    });
+
+    check('a long list needs more than one rule to fit Chrome\'s regex limit',
+      shrunk.many > 1, `${shrunk.many} rules`);
+    check('shrinking the list leaves nothing of the longer set behind',
+      shrunk.few === 1 && shrunk.params.join(',') === 'utm_source',
+      JSON.stringify(shrunk));
+
+    /* Switching it off has to stop the rewriting, not just stop the logging.
+       The rules live in Chrome rather than in the page, so a toggle that only
+       reached the content script would leave them installed and the feature
+       would keep running with its switch off. */
+    await optionsPage.evaluate(() => window.UEStore.set('cleanlinks', { enabled: false }));
+    await optionsPage.evaluate(() => new Promise(r => setTimeout(r, 500)));
+    const landedOff = await visit(`${base('news.test')}/off?utm_source=x&id=7`);
+    eq('switching it off leaves the URL alone',
+      landedOff, `${base('news.test')}/off?utm_source=x&id=7`);
+
+    await optionsPage.evaluate(() => window.UEStore.set('cleanlinks', { enabled: true }));
+    await optionsPage.evaluate(() => new Promise(r => setTimeout(r, 500)));
+    const landedBack = await visit(`${base('news.test')}/on?utm_source=x&id=7`);
+    eq('switching it back on resumes without a reload',
+      landedBack, `${base('news.test')}/on?id=7`);
+
+    /* ---------------- the new tab belongs to Chrome again */
+
+    console.log('\n--- the new tab page ---');
+
+    const newtab = await optionsPage.evaluate(async () => {
+      const manifest = chrome.runtime.getManifest();
+      const tab = await chrome.tabs.create({ active: false });
+      const url = tab.pendingUrl || tab.url || '';
+      await chrome.tabs.remove(tab.id);
+      return { overrides: manifest.chrome_url_overrides || null, url };
+    });
+
+    check('the manifest claims no new tab page',
+      newtab.overrides === null, JSON.stringify(newtab.overrides));
+    check('opening a new tab does not land on the extension',
+      !newtab.url.startsWith('chrome-extension://'), newtab.url);
+
+    const gone = await optionsPage.evaluate(() =>
+      fetch(chrome.runtime.getURL('features/cleantab/newtab.html'))
+        .then(r => r.ok).catch(() => false));
+    check('the new tab page is gone from the package, not just unreferenced',
+      gone === false, `fetch resolved ok=${gone}`);
+
     /* ---------------- the settings page */
 
     console.log('\n--- the settings page ---');
@@ -643,7 +872,7 @@ async function main() {
     }));
 
     check('the sidebar is one entry per page, X first',
-      ui.rail.join(' ') === 'x redirector blurPanels cleantab', ui.rail.join(' '));
+      ui.rail.join(' ') === 'x redirector blurPanels cleanlinks', ui.rail.join(' '));
     check('every rail entry has a pane behind it',
       ui.rail.every(r => ui.panes.includes(r)), JSON.stringify(ui.panes));
     check('the removed features left no pane or section behind',
@@ -689,7 +918,7 @@ async function main() {
     }));
 
     await optionsPage.bringToFront();
-    await optionsPage.evaluate(() => { location.hash = 'cleantab'; });
+    await optionsPage.evaluate(() => { location.hash = 'cleanlinks'; });
     await settled();
     await optionsPage.evaluate(() => { location.hash = 'xBlocklist'; });
     await settled();
@@ -731,7 +960,7 @@ async function main() {
     check('the popup is grouped the same way, in the same order',
       popupRows.join(' | ') ===
         '# X | Hide promoted posts | Blocked accounts | ' +
-        '# Elsewhere | URL redirector | Blur AI side panels | Clean new tab',
+        '# Elsewhere | URL redirector | Blur AI side panels | Clean links',
       popupRows.join(' | '));
     await popup.screenshot({ path: path.join(ARTIFACTS, 'popup.png') });
     await popup.close();
@@ -741,11 +970,16 @@ async function main() {
     await settled();
     await optionsPage.screenshot({ path: path.join(ARTIFACTS, 'options-x.png'), fullPage: true });
 
+    await optionsPage.evaluate(() => { location.hash = 'cleanlinks'; window.scrollTo(0, 0); });
+    await settled();
+    await optionsPage.screenshot({
+      path: path.join(ARTIFACTS, 'options-cleanlinks.png'), fullPage: true });
+
     /* ---------------- settings left behind by a removed feature */
 
     console.log('\n--- cleaning up after a removed feature ---');
     /* xBell, xNotifs, xChrome, xMetrics and xTheme were removed. Their
-       settings are still in
+       cleantab has now gone the same way. Their settings are still in
        sync storage on any machine that ran the old build, costing quota and
        showing up in an export. This is the mechanism that clears them, and
        the only thing that makes deleting a feature a complete act. */
@@ -766,6 +1000,22 @@ async function main() {
       pruned.after.includes('xAds') && pruned.after.includes('xBlocklist'),
       JSON.stringify(pruned.after));
 
+    /* The new tab page kept its wallpaper in storage.local as a base64 data
+       URL - megabytes of it - under a key that is not a namespace, so the
+       prune above cannot see it. Anyone who set one is still carrying it. */
+    const localPruned = await optionsPage.evaluate(async () => {
+      await chrome.storage.local.set({ 'cleantab.backgroundImage': 'data:image/png;base64,AAAA' });
+      const dropped = await window.UEStore.pruneRemovedLocalKeys();
+      const after = Object.keys(await chrome.storage.local.get(null));
+      return { dropped, after };
+    });
+    check('the old wallpaper is cleared out of local storage too',
+      localPruned.dropped.includes('cleantab.backgroundImage') &&
+      !localPruned.after.includes('cleantab.backgroundImage'),
+      JSON.stringify(localPruned));
+    check('...without touching a log that is still in use',
+      localPruned.after.includes('xAds.log'), JSON.stringify(localPruned.after));
+
     /* ---------------- nothing threw anywhere
 
        Every surface, not just the page the content scripts run on. These
@@ -780,9 +1030,30 @@ async function main() {
       ['the settings page', `chrome-extension://${id}/options/options.html`],
       ['the settings page, deep-linked', `chrome-extension://${id}/options/options.html#xBlocklist`],
       ['the settings page, on a dead link', `chrome-extension://${id}/options/options.html#xTheme`],
-      ['the popup', `chrome-extension://${id}/popup/popup.html`],
-      ['the new tab page', `chrome-extension://${id}/features/cleantab/newtab.html`]
+      ['the settings page, on the clean links page',
+        `chrome-extension://${id}/options/options.html#cleanlinks`],
+      ['the popup', `chrome-extension://${id}/popup/popup.html`]
     ];
+
+    /* The worker runs the redirector, clean links and the blocklist, and
+       until now nothing in this suite looked at what it logged. An error
+       thrown in there is exactly the kind that never reaches a page. */
+    {
+      const target = browser.targets().find(t => t.type() === 'service_worker');
+      const sw = await target.worker();
+      const errors = [];
+      target.browserContext();
+      sw.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+      const state = await sw.evaluate(() => ({
+        modules: ['UERedirector', 'UECleanLinks', 'UEXAdsLog', 'UEXBlocklist']
+          .filter(m => typeof self[m] === 'object'),
+        store: typeof self.UEStore.logs.cleanlinks.append
+      }));
+      check('every background module came up in the worker',
+        state.modules.length === 4, JSON.stringify(state.modules));
+      check('nothing logged an error in the service worker',
+        errors.length === 0, JSON.stringify(errors));
+    }
 
     for (const [name, url] of surfaces) {
       const fresh = await browser.newPage();
@@ -835,7 +1106,7 @@ async function main() {
   /* A floor on how much ran. Deleting a block of assertions along with the
      feature it covered leaves the suite green at a smaller number, which reads
      as a pass. Raise this deliberately when adding coverage. */
-  const FLOOR = 100;
+  const FLOOR = 130;
   if (results.length < FLOOR) {
     console.log(`\n\x1b[31mFAIL\x1b[0m  only ${results.length} checks ran, expected at least ${FLOOR}`);
     console.log('        a block of assertions has probably been deleted');

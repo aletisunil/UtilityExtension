@@ -569,28 +569,191 @@
   blurClaude.addEventListener('input', saveBlur);
   blurPerplexity.addEventListener('input', saveBlur);
 
-  // -------------------------------------------------------------- cleantab
+  // ----------------------------------------------------------- clean links
 
-  var preview = document.getElementById('wallpaper-preview');
+  var clGlobal = document.getElementById('cl-global');
+  var clSkip = document.getElementById('cl-skip');
+  var clScopedEl = document.getElementById('cl-scoped');
+  var clLog = document.getElementById('cl-log');
+  var clLogList = document.getElementById('cl-log-list');
+  var clLogCount = document.getElementById('cl-log-count');
+  var clRejected = document.getElementById('cl-rejected');
 
-  function renderWallpaper() {
-    UEStore.getWallpaper().then(function (dataUrl) {
-      if (dataUrl) {
-        preview.style.backgroundImage = 'url(' + dataUrl + ')';
-        preview.textContent = '';
-      } else {
-        preview.style.backgroundImage = '';
-        preview.textContent = 'No wallpaper set.';
-      }
+  var clScoped = [];
+
+  /* What the lists mean is decided in one place - the feature's own module -
+     so the settings page never has its own idea of which names are usable.
+     It is a service-worker script, so the page reaches it through the
+     background page rather than loading a second copy. */
+  function clValidate(config) {
+    return chrome.runtime.sendMessage({ type: 'ue:cleanlinks:validate', config: config })
+      .catch(function () { return null; });
+  }
+
+  function renderRejected(bad) {
+    if (!bad || !bad.length) {
+      clRejected.hidden = true;
+      clRejected.textContent = '';
+      return;
+    }
+    clRejected.hidden = false;
+    clRejected.textContent = 'Not usable as parameter names, so they are ignored: ' +
+      bad.join(', ') + '. Chrome matches these against standard form encoding, ' +
+      'so a name needing escapes cannot be removed reliably.';
+  }
+
+  var saveCleanlinks = debounce(function () {
+    var patch = {
+      global: linesToList(clGlobal.value),
+      skip: linesToList(clSkip.value),
+      scoped: clScoped
+    };
+    UEStore.set('cleanlinks', patch).then(function () {
+      say('Saved');
+      return clValidate(patch);
+    }).then(function (answer) {
+      renderRejected(answer && answer.rejected);
+    });
+  }, 350);
+
+  function scopeCard(entry, index) {
+    var card = document.createElement('div');
+    card.className = 'rule pair';
+
+    var fields = document.createElement('div');
+    fields.className = 'fields';
+    fields.appendChild(labelled('On these hosts',
+      field('text', (entry.hosts || []).join(', '), 'youtube.com, youtu.be', function (v) {
+        entry.hosts = v.split(',').map(function (h) { return h.trim(); })
+          .filter(function (h) { return h; });
+        saveCleanlinks();
+      })));
+    fields.appendChild(labelled('Remove',
+      field('text', (entry.params || []).join(', '), 'si, feature', function (v) {
+        entry.params = v.split(',').map(function (x) { return x.trim(); })
+          .filter(function (x) { return x; });
+        saveCleanlinks();
+      })));
+
+    var remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'icon-btn';
+    remove.title = 'Delete pairing';
+    remove.setAttribute('aria-label', 'Delete pairing ' + (index + 1));
+    remove.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" ' +
+      'stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/>' +
+      '<line x1="6" y1="6" x2="18" y2="18"/></svg>';
+    remove.addEventListener('click', function () {
+      clScoped.splice(index, 1);
+      renderScoped();
+      saveCleanlinks();
+    });
+
+    card.appendChild(fields);
+    card.appendChild(remove);
+    return card;
+  }
+
+  function renderScoped() {
+    clScopedEl.textContent = '';
+    if (!clScoped.length) {
+      var empty = document.createElement('div');
+      empty.className = 'empty';
+      empty.textContent = 'No pairings. Only the list above is removed, and only where it is safe anywhere.';
+      clScopedEl.appendChild(empty);
+      return;
+    }
+    clScoped.forEach(function (entry, index) {
+      clScopedEl.appendChild(scopeCard(entry, index));
     });
   }
 
-  document.getElementById('wallpaper-clear').addEventListener('click', function () {
-    UEStore.clearWallpaper().then(function () {
-      renderWallpaper();
-      say('Wallpaper removed');
-    });
+  document.getElementById('cl-add-scope').addEventListener('click', function () {
+    clScoped.push({ hosts: [], params: [] });
+    renderScoped();
   });
 
-  renderWallpaper();
+  UEStore.get('cleanlinks').then(function (value) {
+    clGlobal.value = listToLines(value.global);
+    clSkip.value = listToLines(value.skip);
+    clScoped = (value.scoped || []).map(function (entry) {
+      return { hosts: (entry.hosts || []).slice(), params: (entry.params || []).slice() };
+    });
+    clLog.checked = value.log !== false;
+    renderScoped();
+    return clValidate(value);
+  }).then(function (answer) {
+    renderRejected(answer && answer.rejected);
+  });
+
+  clGlobal.addEventListener('input', saveCleanlinks);
+  clSkip.addEventListener('input', saveCleanlinks);
+
+  clLog.addEventListener('change', function () {
+    UEStore.set('cleanlinks', { log: clLog.checked })
+      .then(function () { say(clLog.checked ? 'Recording cleaned links' : 'Recording stopped'); });
+  });
+
+  /* The cleaned-links log has a shape of its own - a URL and a list of
+     parameter names, not an author and a post - so it gets its own row rather
+     than being bent into logRow's. */
+  function cleanlinkRow(entry) {
+    var row = document.createElement('div');
+    row.className = 'log-row';
+
+    var who = document.createElement('div');
+    who.className = 'log-who';
+    var names = document.createElement('span');
+    names.className = 'log-name';
+    names.textContent = 'removed ' + (entry.removed || []).join(', ');
+    who.appendChild(names);
+    var when = document.createElement('span');
+    when.className = 'log-when';
+    when.textContent = ago(entry.at);
+    when.title = new Date(entry.at).toLocaleString();
+    who.appendChild(when);
+
+    var link = document.createElement('div');
+    link.className = 'log-link';
+    var a = document.createElement('a');
+    a.href = entry.url;
+    a.target = '_blank';
+    a.rel = 'noreferrer noopener';
+    a.textContent = entry.url;
+    link.appendChild(a);
+
+    var meta = document.createElement('div');
+    meta.className = 'log-meta';
+    meta.textContent = (entry.kept && entry.kept.length)
+      ? 'kept ' + entry.kept.join(', ')
+      : 'no other parameters';
+
+    row.appendChild(who);
+    row.appendChild(link);
+    row.appendChild(meta);
+    return row;
+  }
+
+  function renderCleanlinksLog(log) {
+    clLogCount.textContent = log.length ? '(' + log.length + ')' : '';
+    clLogList.textContent = '';
+    if (!log.length) {
+      var empty = document.createElement('div');
+      empty.className = 'empty';
+      empty.textContent = 'Nothing recorded yet. Open a link carrying a tracking parameter.';
+      clLogList.appendChild(empty);
+      return;
+    }
+    log.forEach(function (entry) { clLogList.appendChild(cleanlinkRow(entry)); });
+  }
+
+  UEStore.logs.cleanlinks.get().then(renderCleanlinksLog);
+  UEStore.logs.cleanlinks.subscribe(renderCleanlinksLog);
+
+  document.getElementById('cl-log-clear').addEventListener('click', function () {
+    UEStore.logs.cleanlinks.clear().then(function () {
+      renderCleanlinksLog([]);
+      say('List cleared');
+    });
+  });
 })();

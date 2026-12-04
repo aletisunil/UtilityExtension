@@ -141,6 +141,12 @@ input[type="range"] { width: 260px; accent-color: var(--accent); }
 
 .rule.disabled { opacity: 0.55; }
 
+/* A pairing has no per-row switch, so it drops the column the redirector
+   keeps one in rather than leaving it empty and the fields indented past the
+   textareas they sit under. */
+.rule.pair { grid-template-columns: minmax(0, 1fr) auto; }
+.rule.pair .fields { grid-column: 1; }
+
 .rule .fields { display: grid; gap: 8px; grid-column: 2; }
 
 .rule .line { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 10px; align-items: center; }

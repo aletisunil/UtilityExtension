@@ -21,7 +21,7 @@ features there are.
 | --- | --- | --- |
 | URL redirector | Sites you name | Rewrites URLs using rules you write |
 | Blur AI side panels | chatgpt.com, claude.ai, perplexity.ai | Blurs the chat sidebar until you hover it |
-| Clean new tab | New tab page | Blank page with your own wallpaper |
+| Clean links | Every site | Strips tracking parameters out of URLs before the request is sent |
 
 Sharing a page is a layout decision and nothing more. The two X features are
 independent: each is its own settings namespace with its own switch, so any of
@@ -40,12 +40,10 @@ from it too.
 The settings page opens on first install. It is also reachable from the gear in
 the toolbar popup.
 
-This is built to be loaded unpacked, not published. A single extension that both
-replaces the new tab page and hides ads would be rejected from the Chrome Web
-Store under the [single purpose policy](https://developer.chrome.com/docs/webstore/program-policies/quality-guidelines-faq),
-which also forbids a new-tab-override extension from having a toolbar button at
-all. Publishing would mean splitting Clean New Tab into its own listing, and the
-rest would still read as multi-purpose.
+This is built to be loaded unpacked, not published. It would still read as
+multi-purpose under the Chrome Web Store's [single purpose policy](https://developer.chrome.com/docs/webstore/program-policies/quality-guidelines-faq):
+hiding ads on X, rewriting URLs and blurring a sidebar are three purposes, not
+one. Publishing would mean splitting it up.
 
 ## Hide X promoted posts
 
@@ -156,6 +154,48 @@ Shorteners that reveal their destination only after a round trip (`t.co`,
 navigation that arrives somewhere via a redirect is matched against the rules on
 arrival.
 
+## Clean links
+
+Tracking parameters are taken out of a URL before the request leaves the
+browser. It applies to every site, because it works on the URL and never on the
+page - there is no per-site markup to learn, and so no per-site code.
+
+The rule is deny by default: a parameter is removed only because it is named in
+settings, so a name the extension has never heard of is always left alone. That
+is what makes a list that runs on the whole web safe to have. The lists come in
+three parts:
+
+- **Remove everywhere** - the `utm_*` convention and per-vendor click ids
+  (`fbclid`, `gclid`, `msclkid`). Both are keyed to where a click came from
+  rather than to where it lands, so they turn up on domains unrelated to the
+  vendor and need no host to be scoped to.
+- **Remove on one site only** - short names that mean different things in
+  different places. `si` is a share token on YouTube; `t` on the same host is a
+  timestamp. A global list holding `t` would break every link to a moment in a
+  video, and nothing would connect the two.
+- **Never clean these sites** - sign-in, consent and payment hosts, where a
+  stripped parameter is a failed login with nothing on screen to explain it.
+  Checked first and wins outright.
+
+It uses `declarativeNetRequest`, not the `webNavigation` path the redirector
+takes. That is deliberate. `onBeforeNavigate` fires after the request is already
+on its way, so the tracker has seen the parameters regardless, and finishing the
+job with `chrome.tabs.update` costs a second page load. A redirector sends you
+to a different site, which is a visible, deliberate jump; this runs on every
+navigation all day and has to be invisible. Each rule carries a `regexFilter`
+requiring one of its own parameters to be present, so a rule never asks Chrome
+to redirect a URL to itself.
+
+`webNavigation` is still used, for the log only. It is the one place the URL you
+asked for and the one you were sent to can be compared, and it changes nothing:
+if that listener never ran, the cleaning would be identical.
+
+Two limits worth knowing. Chrome matches `removeParams` against standard form
+encoding, so a name needing escapes is not reliably removable - those are
+rejected in settings rather than silently ignored. And a `#fragment` never
+reaches the network, so fragment trackers are out of reach of this mechanism
+entirely.
+
 ## Keeping it working
 
 Everything here depends on markup owned by someone else, so each feature puts
@@ -169,6 +209,9 @@ change.
 - **Blur panels** finds the sidebar by shape (tall, narrow, pinned to an edge)
   rather than by class name, because these sites ship obfuscated markup. A
   selector box per site overrides it.
+- **Clean links**: every parameter name is in settings. A site that starts
+  using a new tracking parameter is one line in a textarea, and a site this
+  breaks is one line removed.
 
 ### A known limitation of the blur
 
@@ -246,6 +289,16 @@ changes constantly - and on a dark-mode X they half-applied, leaving a light
 timeline beside dark sidebar cards and unreadable menu text. A theme layer is
 either kept current or it is wrong in ways you notice every day.
 
+Clean New Tab went after that, and for a different reason: it could not keep
+the promise its own switch made. A `chrome_url_overrides` entry is fixed in the
+manifest, so Chrome hands over every new tab for as long as the extension is
+installed. The toggle only ever decided whether a wallpaper was drawn on the
+page that had already replaced Chrome's - the settings page said so in its own
+hint text. A switch that cannot do the thing it is named after is worse than no
+switch, and there is no API to make it work. Clean Links took its place.
+
 `UEStore.pruneRemovedNamespaces()` clears the settings each removed feature left
 in sync storage, on install and on update, so none of this is still occupying
-quota. There is a test for it.
+quota. `UEStore.pruneRemovedLocalKeys()` does the same for the wallpaper, which
+was a base64 data URL in `storage.local` under a key that is not a namespace and
+so is invisible to the first. There are tests for both.
