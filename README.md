@@ -268,6 +268,30 @@ reaching the panel removes the blur, by hover or by keyboard focus, and the menu
 snaps back into place. The tests assert that mitigation rather than pretending
 the limitation is not there, and will say so if it ever stops being true.
 
+### A known limitation of the new tab
+
+The extension's icon appears in the tab strip for a moment when you open a new
+tab, then is replaced by the blank one. This is accepted, not outstanding.
+
+Chrome paints the tab the instant it is opened, which is before the page
+exists, and for a `chrome-extension://` page it uses the extension's icon as
+the placeholder. The page cannot correct that until it has loaded and Chrome
+has read its `<link rel="icon">` - measured at 13-14ms after the page starts
+loading, tracking the load event rather than parsing. Nothing inside the page
+runs earlier than that, so the window can be made small but not closed.
+
+Worth recording because it looks like a page-speed problem and is not. Moving
+the icon to the top of `<head>` and marking the three scripts `defer` halves
+parsing, 13.4ms to 5.4ms, and does nothing at all for the icon: four runs each
+gave a median of 13.6ms deferred against 14.1ms blocking, which is noise. That
+change was measured and thrown away. If the flash is ever worth another look,
+the thing to suspect is Chrome's tab-strip update and extension process start
+on a cold profile, not this page.
+
+The only way to never see the icon is to drop `chrome_url_overrides`, which
+takes the wallpaper with it. Chrome's own Customize Chrome does backgrounds on
+the real new tab, and that is the trade being declined here.
+
 ## Tests
 
 ```bash
