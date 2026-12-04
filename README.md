@@ -186,15 +186,34 @@ navigation all day and has to be invisible. Each rule carries a `regexFilter`
 requiring one of its own parameters to be present, so a rule never asks Chrome
 to redirect a URL to itself.
 
+There is one rule per parameter name, and every rule's action removes the whole
+list, so splitting the match does not split the edit: a link carrying five
+trackers still costs one redirect. Rules for a scoped host outrank the global
+ones and name both lists, so a YouTube link arriving with `utm_source` and `si`
+on it loses both at once rather than going round twice.
+
+That shape is also the fix for the one bug this feature has shipped. The rules
+began as one per *chunk* of names, sized against a 1600-character budget - and
+the budget was measured in the wrong unit. Chrome's 2KB cap is on the compiled
+regex, not on its source, and it is reached at about 150 characters, sixteen of
+these names. The default list is thirty-three. `updateDynamicRules` is atomic,
+so the refusal of that single rule took every other rule with it: the feature
+installed nothing and cleaned nothing, and said so only in the service worker
+console. One name per rule puts the cap out of reach instead of managing a
+budget near it, and the settings page now says so outright when Chrome is not
+holding the rules.
+
 `webNavigation` is still used, for the log only. It is the one place the URL you
 asked for and the one you were sent to can be compared, and it changes nothing:
 if that listener never ran, the cleaning would be identical.
 
-Two limits worth knowing. Chrome matches `removeParams` against standard form
+Three limits worth knowing. Chrome matches `removeParams` against standard form
 encoding, so a name needing escapes is not reliably removable - those are
-rejected in settings rather than silently ignored. And a `#fragment` never
-reaches the network, so fragment trackers are out of reach of this mechanism
-entirely.
+rejected in settings rather than silently ignored. A `#fragment` never reaches
+the network, so fragment trackers are out of reach of this mechanism entirely.
+And Chrome holds at most 1000 regex rules, so a list past that has its tail left
+off rather than letting the whole set be refused; settings says when this
+happens. Those names still come off a link that also carries one that fits.
 
 ## Keeping it working
 
@@ -211,7 +230,8 @@ change.
   selector box per site overrides it.
 - **Clean links**: every parameter name is in settings. A site that starts
   using a new tracking parameter is one line in a textarea, and a site this
-  breaks is one line removed.
+  breaks is one line removed. If Chrome ever declines the rules, the clean
+  links page says so rather than leaving a switch that looks on.
 
 ### A known limitation of the blur
 

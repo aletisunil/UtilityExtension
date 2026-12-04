@@ -26,13 +26,10 @@
   var Store = root.UEStore;
   var DNR = 'declarativeNetRequest';
 
-  /* Rule ids are fixed and contiguous from here, so a rebuild can clear its
-     own rules by id without first reading them back. */
+  /* Ids are handed out from here upwards. Nothing else in this extension
+     uses dynamic rules, so an id at or above this one belongs to clean links
+     and a rebuild may clear it. */
   var FIRST_RULE_ID = 1000;
-
-  /* Chrome caps a single regexFilter at 2KB. The global list is one rule per
-     chunk of parameter names that fits well inside that. */
-  var MAX_REGEX = 1600;
 
   /* What may appear in a parameter name. Chrome matches removeParams against
      standard form encoding, so a name needing escapes is not reliably
@@ -169,37 +166,35 @@
 
   /* ----------------------------------------------------------- the rules
 
-     One rule fires only when a parameter it can remove is actually present.
-     That is the point of the regexFilter: a rule that matched every request
-     and removed nothing would ask Chrome to redirect a URL to itself on every
-     navigation you make. */
+     One rule per parameter name. Every rule's action still removes the whole
+     list, so splitting the match does not split the edit: whichever rule
+     fires takes every tracker off the URL in that one rewrite, and a link
+     carrying five of them costs one redirect and not five.
+
+     The regexFilter is what makes a rule fire only when there is something to
+     take out. A rule that matched every request and removed nothing would ask
+     Chrome to redirect a URL to itself on every navigation you make.
+
+     This was one rule per chunk of names, with the chunk sized to keep the
+     alternation inside a 1600-character budget. The budget was measured in
+     the wrong unit. Chrome's 2KB cap is on the compiled regex and not on its
+     source, and it is reached at around 150 characters - sixteen of these
+     names. The default global list is thirty-three, so the rule holding them
+     was refused; and because updateDynamicRules is atomic, that refusal took
+     every other rule down with it. The feature installed nothing, cleaned
+     nothing, and said so only in the worker console.
+
+     So there is no budget now. One name reaches at most "[?&]", a
+     64-character name, and "=", which no edit to the lists can push anywhere
+     near the cap. The limit is not managed; it is out of reach. */
 
   function escapeRe(s) {
     return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   }
 
   // "?utm_source=" or "&fbclid=", anywhere in the query.
-  function presenceRegex(params) {
-    return '[?&](' + params.map(escapeRe).join('|') + ')=';
-  }
-
-  /* Split a parameter list so no rule's regex outgrows Chrome's limit. Each
-     chunk still removes every one of its own names in a single rewrite, so a
-     link carrying five trackers is cleaned in one redirect and not five. */
-  function chunkParams(params) {
-    var chunks = [];
-    var current = [];
-    params.forEach(function (param) {
-      var next = current.concat([param]);
-      if (current.length && presenceRegex(next).length > MAX_REGEX) {
-        chunks.push(current);
-        current = [param];
-        return;
-      }
-      current = next;
-    });
-    if (current.length) chunks.push(current);
-    return chunks;
+  function presenceRegex(param) {
+    return '[?&]' + escapeRe(param) + '=';
   }
 
   function removeAction(params) {
@@ -209,52 +204,73 @@
     };
   }
 
-  /* The dynamic rule set for one config, in the order Chrome will see it.
+  /* The dynamic rule set for one config.
 
-     The skip list is an allow rule at a higher priority rather than an
-     excludedRequestDomains on every rule: allow is what DNR has for "this
-     request is exempt", it reads as the exception it is, and it does not have
-     to be repeated onto each rule that gets added later. */
+     Priorities, highest first:
+       3  a host on the skip list - an allow rule, exempt from everything
+       2  a host with a scoped list - its own names and the global ones
+       1  anywhere else - the global names
+
+     The skip list is an allow rule rather than an excludedRequestDomains on
+     every rule: allow is what DNR has for "this request is exempt", it reads
+     as the exception it is, and it does not have to be repeated onto each
+     rule that gets added later.
+
+     Scoped sits above global so that a URL on a scoped host carrying both
+     kinds is cleaned in one rewrite. The scoped rules name the union of the
+     two lists, so a YouTube link arriving with utm_source and si on it loses
+     both to one rule. Ranked the other way the global rule would win, strip
+     its half, and send the browser round again for the rest. */
   function rulesFrom(config) {
     if (!config || config.enabled === false) return [];
 
     var rules = [];
     var id = FIRST_RULE_ID;
+    var globals = cleanList(config.global, normalizeParam);
 
     var skip = cleanList(config.skip, normalizeHost);
     if (skip.length) {
       rules.push({
         id: id++,
-        priority: 2,
+        priority: 3,
         action: { type: 'allow' },
         condition: { requestDomains: skip, resourceTypes: ['main_frame'] }
       });
     }
 
-    chunkParams(cleanList(config.global, normalizeParam)).forEach(function (params) {
-      rules.push({
-        id: id++,
-        priority: 1,
-        action: removeAction(params),
-        condition: { regexFilter: presenceRegex(params), resourceTypes: ['main_frame'] }
-      });
-    });
-
     (config.scoped || []).forEach(function (entry) {
       var hosts = cleanList(entry && entry.hosts, normalizeHost);
       var params = cleanList(entry && entry.params, normalizeParam);
       if (!hosts.length || !params.length) return;
-      chunkParams(params).forEach(function (chunk) {
+      var union = globals.concat(params.filter(function (param) {
+        return globals.indexOf(param) === -1;
+      }));
+      params.forEach(function (param) {
         rules.push({
           id: id++,
-          priority: 1,
-          action: removeAction(chunk),
+          priority: 2,
+          action: removeAction(union),
           condition: {
             requestDomains: hosts,
-            regexFilter: presenceRegex(chunk),
+            regexFilter: presenceRegex(param),
             resourceTypes: ['main_frame']
           }
         });
+      });
+    });
+
+    /* A global name needs no second rule on a scoped host. The scoped rules
+       there already name it, and if none of them fires then none of their
+       names is on the URL and this rule is the right one to match. */
+    globals.forEach(function (param) {
+      rules.push({
+        id: id++,
+        priority: 1,
+        action: removeAction(globals),
+        condition: {
+          regexFilter: presenceRegex(param),
+          resourceTypes: ['main_frame']
+        }
       });
     });
 
@@ -271,24 +287,68 @@
      with nothing in settings to explain why. Only ids at or above this
      feature's own base are touched, so a rule belonging to anything else
      survives. */
+  /* Chrome's own ceiling on regex rules, asked of Chrome rather than
+     assumed. The last limit this feature took on faith was the one above. */
+  function regexRuleLimit() {
+    var max = chrome[DNR] && chrome[DNR].MAX_NUMBER_OF_REGEX_RULES;
+    return typeof max === 'number' && max > 0 ? max : 1000;
+  }
+
+  /* What the last rebuild came to, so the settings page can say when the
+     rules did not take. A feature whose rules were refused looks exactly like
+     one that is working until you open the worker console, which is how the
+     2KB bug above reached a release. */
+  var lastApply = { expected: 0, installed: 0, dropped: 0, error: null };
+  var applying = Promise.resolve();
+
   function applyRules(config) {
     if (!chrome[DNR]) {
       console.warn('[UtilityExtension][cleanlinks] declarativeNetRequest is unavailable');
       return Promise.resolve([]);
     }
+
     var rules = rulesFrom(config);
-    return chrome[DNR].getDynamicRules().then(function (existing) {
+    var expected = rules.length;
+
+    /* Over the ceiling the tail is left off, rather than letting the whole
+       set be refused: an atomic failure cleans nothing at all, which is
+       strictly worse than cleaning most things. A name whose rule was left
+       out is still removed whenever it arrives beside a name that kept one,
+       because every action names the whole list. The allow rule is counted
+       here too though Chrome does not count it against this limit; being one
+       rule short of the maximum costs nothing. */
+    var limit = regexRuleLimit();
+    var dropped = 0;
+    if (rules.length > limit) {
+      dropped = rules.length - limit;
+      rules = rules.slice(0, limit);
+      console.warn('[UtilityExtension][cleanlinks] ' + dropped + ' rules over ' +
+        'Chrome\'s limit of ' + limit + ' were left out');
+    }
+
+    applying = chrome[DNR].getDynamicRules().then(function (existing) {
       var mine = existing
         .filter(function (rule) { return rule.id >= FIRST_RULE_ID; })
         .map(function (rule) { return rule.id; });
       return chrome[DNR].updateDynamicRules({ removeRuleIds: mine, addRules: rules });
     }).then(function () {
+      lastApply = {
+        expected: expected, installed: rules.length, dropped: dropped, error: null
+      };
       console.log('[UtilityExtension][cleanlinks] ' + rules.length + ' rules active');
       return rules;
     }).catch(function (err) {
+      lastApply = {
+        expected: expected,
+        installed: 0,
+        dropped: dropped,
+        error: String((err && err.message) || err)
+      };
       console.error('[UtilityExtension][cleanlinks] could not install rules:', err);
       return [];
     });
+
+    return applying;
   }
 
   /* ----------------------------------------------------------------- log
@@ -362,8 +422,30 @@
        page cannot accept a name the rule builder will go on to drop. */
     chrome.runtime.onMessage.addListener(function (message, sender, respond) {
       if (!message || message.type !== 'ue:cleanlinks:validate') return undefined;
-      respond({ rejected: rejectedParams(message.config) });
-      return undefined;
+      /* Answered once the rebuild this edit set off has settled, and with the
+         rules read back out of Chrome rather than from the record of what was
+         sent to it. The page has no other way to find out that its settings
+         are not in force; that is what made the 2KB failure silent.
+
+         The page asks as its write resolves, which is about when the storage
+         listener here starts rebuilding, so a reply can describe the edit
+         before this one. Every keystroke asks again, and the thing worth
+         reporting - a list Chrome will not take - does not go away on its
+         own, so the answer settles within a beat. */
+      applying.then(function () {
+        return chrome[DNR] ? chrome[DNR].getDynamicRules() : [];
+      }).then(function (live) {
+        respond({
+          rejected: rejectedParams(message.config),
+          expected: lastApply.expected,
+          installed: live.filter(function (rule) {
+            return rule.id >= FIRST_RULE_ID;
+          }).length,
+          dropped: lastApply.dropped,
+          error: lastApply.error
+        });
+      });
+      return true;
     });
   }
 
@@ -371,6 +453,7 @@
     init: init,
     clean: clean,
     rulesFrom: rulesFrom,
+    applyRules: applyRules,
     normalizeHost: normalizeHost,
     normalizeParam: normalizeParam,
     rejectedParams: rejectedParams,

@@ -304,6 +304,68 @@ async function main() {
     const id = await install(browser);
     console.log(`\nextension id ${id}\n`);
 
+    const workerFor = async () => (await browser.targets()
+      .find(t => t.type() === 'service_worker' && t.url().includes(id)).worker());
+
+    /* ---------------- the rules the extension ships with
+
+       Read before any seed writes over them, because the shipped lists are
+       the ones nobody runs the suite against and every other check here
+       replaces them with three names of its own.
+
+       That gap shipped a release in which clean links installed no rules at
+       all. Thirty-three default names made one regexFilter that Chrome would
+       not compile, updateDynamicRules is atomic, so the refusal of that one
+       rule took the whole set with it - and the three-name fixture below
+       fitted comfortably and passed. */
+
+    console.log('--- the rules the extension ships with (features/cleanlinks) ---');
+
+    const shippedWorker = await workerFor();
+    const readShipped = () => shippedWorker.evaluate(async () => {
+      const cfg = await self.UEStore.get('cleanlinks');
+      const computed = self.UECleanLinks.rulesFrom(cfg);
+      const live = await chrome.declarativeNetRequest.getDynamicRules();
+
+      // Asked of Chrome, not judged by length: the length is what the bug
+      // was measured in, and it is the wrong unit. The cap is on the
+      // compiled regex.
+      const unsupported = [];
+      for (const rule of computed) {
+        if (!rule.condition.regexFilter) continue;
+        const verdict = await chrome.declarativeNetRequest.isRegexSupported(
+          { regex: rule.condition.regexFilter });
+        if (!verdict.isSupported) {
+          unsupported.push([rule.condition.regexFilter, verdict.reason]);
+        }
+      }
+
+      return {
+        globals: cfg.global.length,
+        scopedNames: (cfg.scoped || []).reduce((n, e) => n + e.params.length, 0),
+        computed: computed.length,
+        installed: live.filter(r => r.id >= self.UECleanLinks.FIRST_RULE_ID).length,
+        longest: computed.reduce((n, r) =>
+          Math.max(n, (r.condition.regexFilter || '').length), 0),
+        unsupported
+      };
+    });
+
+    let shipped = await readShipped();
+    for (let i = 0; i < 20 && shipped.installed !== shipped.computed; i++) {
+      await new Promise(r => setTimeout(r, 250));
+      shipped = await readShipped();
+    }
+
+    check('the shipped lists are a real list and not a token few names',
+      shipped.globals > 25 && shipped.scopedNames > 15, JSON.stringify(shipped));
+    check('every rule they build is one Chrome will compile',
+      shipped.unsupported.length === 0, JSON.stringify(shipped.unsupported));
+    eq('...and all of them are installed, not merely computed',
+      shipped.installed, shipped.computed);
+    check('...with each rule matching one name, so no list can outgrow the cap',
+      shipped.longest < 80, `longest regexFilter ${shipped.longest} chars`);
+
     /* ---------------- everything on, the state the extension installs in */
 
     const optionsPage = await seed(browser, id, {
@@ -722,6 +784,25 @@ async function main() {
     eq('several trackers on one URL go together',
       landedMany, `${base('news.test')}/many?id=1`);
 
+    /* A global tracker and a host-scoped one on the same URL. Both have to
+       go, and they have to go together: the scoped rules name the global
+       list as well as their own, so one rewrite covers both. Ranked the
+       other way round the browser would be sent off with half the URL
+       cleaned and have to come back for the rest, which is a second request
+       the site can count and a second page load the user pays for.
+
+       Counted at the server, by path, so a favicon cannot be mistaken for a
+       second attempt at the page. */
+    const beforeBoth = list.seen.length;
+    const landedBoth = await visit(
+      `${base('videos.test')}/both?utm_source=a&si=b&t=90`);
+    const bothHits = list.seen.slice(beforeBoth)
+      .filter(r => r.host === 'videos.test' && r.target.startsWith('/both'));
+    eq('a global and a host-scoped tracker on one URL both go',
+      landedBoth, `${base('videos.test')}/both?t=90`);
+    eq('...in one rewrite, so the server is asked for the page once',
+      bothHits.length, 1);
+
     const clLog = await optionsPage.evaluate(() => window.UEStore.logs.cleanlinks.get());
     const newsEntry = clLog.find(e => e.url.includes('/article'));
     check('the log records what was taken out of which link',
@@ -773,14 +854,16 @@ async function main() {
       for (let i = 0; i < 400; i++) big.global.push('trk_' + i);
       await self.UEStore.set('cleanlinks', big);
       await new Promise(r => setTimeout(r, 600));
-      const many = (await chrome.declarativeNetRequest.getDynamicRules()).length;
+      const manyLive = await chrome.declarativeNetRequest.getDynamicRules();
+      const many = manyLive.length;
+      const manyComputed = self.UECleanLinks.rulesFrom(big).length;
 
       await self.UEStore.set('cleanlinks', {
         enabled: true, log: true, skip: [], scoped: [], global: ['utm_source']
       });
       await new Promise(r => setTimeout(r, 600));
       const few = await chrome.declarativeNetRequest.getDynamicRules();
-      const out = { many, few: few.length, params: few.flatMap(r =>
+      const out = { many, manyComputed, few: few.length, params: few.flatMap(r =>
         r.action.redirect.transform.queryTransform.removeParams) };
 
       // Put the seeded lists back: the checks after this one, and the
@@ -799,11 +882,52 @@ async function main() {
       return out;
     });
 
-    check('a long list needs more than one rule to fit Chrome\'s regex limit',
-      shrunk.many > 1, `${shrunk.many} rules`);
+    /* Compared against what the build produced, not against "more than one".
+       The weaker form was satisfied by a rule set that was never replaced:
+       updateDynamicRules is all-or-nothing, so a refused write leaves the
+       previous rules in place, and counting them found four and called it
+       chunking. */
+    check('a long list installs one rule per name, all of them accepted',
+      shrunk.many === 400 && shrunk.manyComputed === 400,
+      JSON.stringify({ installed: shrunk.many, computed: shrunk.manyComputed }));
     check('shrinking the list leaves nothing of the longer set behind',
       shrunk.few === 1 && shrunk.params.join(',') === 'utm_source',
       JSON.stringify(shrunk));
+
+    /* More names than Chrome will hold rules for. The whole set must not be
+       refused over it: an atomic failure cleans nothing at all, which is
+       worse than cleaning most things, and is exactly how the 2KB bug turned
+       one bad rule into a dead feature.
+
+       Driven through applyRules rather than through settings, because the
+       8KB-per-item sync quota stops a list this long ever being stored -
+       which is most of why the ceiling is remote. Remote is not unreachable,
+       and the behaviour at the edge is the part worth pinning down. */
+    const overflow = await worker.evaluate(async () => {
+      const limit = chrome.declarativeNetRequest.MAX_NUMBER_OF_REGEX_RULES;
+      const big = { enabled: true, log: false, skip: [], scoped: [], global: [] };
+      for (let i = 0; i < limit + 200; i++) big.global.push('over_' + i);
+
+      await self.UECleanLinks.applyRules(big);
+      const live = await chrome.declarativeNetRequest.getDynamicRules();
+      const names = new Set(live.flatMap(r =>
+        r.action.redirect.transform.queryTransform.removeParams));
+
+      // Put the stored config back in force.
+      await self.UECleanLinks.applyRules(await self.UEStore.get('cleanlinks'));
+      return {
+        limit,
+        installed: live.filter(r => r.id >= self.UECleanLinks.FIRST_RULE_ID).length,
+        // A name whose own rule was left out still comes off the URL when it
+        // travels with one that fits, because every action names the list.
+        lastNameStillRemoved: names.has('over_' + (limit + 199))
+      };
+    });
+
+    eq('past Chrome\'s rule limit the set is trimmed, not refused',
+      overflow.installed, overflow.limit);
+    check('...and a name whose rule was dropped is still removed alongside one that fits',
+      overflow.lastNameStillRemoved, JSON.stringify(overflow));
 
     /* Switching it off has to stop the rewriting, not just stop the logging.
        The rules live in Chrome rather than in the page, so a toggle that only
@@ -1106,7 +1230,7 @@ async function main() {
   /* A floor on how much ran. Deleting a block of assertions along with the
      feature it covered leaves the suite green at a smaller number, which reads
      as a pass. Raise this deliberately when adding coverage. */
-  const FLOOR = 130;
+  const FLOOR = 140;
   if (results.length < FLOOR) {
     console.log(`\n\x1b[31mFAIL\x1b[0m  only ${results.length} checks ran, expected at least ${FLOOR}`);
     console.log('        a block of assertions has probably been deleted');

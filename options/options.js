@@ -578,6 +578,7 @@
   var clLogList = document.getElementById('cl-log-list');
   var clLogCount = document.getElementById('cl-log-count');
   var clRejected = document.getElementById('cl-rejected');
+  var clTrouble = document.getElementById('cl-trouble');
 
   var clScoped = [];
 
@@ -602,6 +603,34 @@
       'so a name needing escapes cannot be removed reliably.';
   }
 
+  /* Whether the lists are actually in force. The rules live in Chrome rather
+     than in this page, and Chrome can decline them - so a settings page that
+     only ever shows what was typed will show a feature that looks switched on
+     and running while nothing is being cleaned. That is not a hypothetical:
+     it shipped once, and the only sign of it was a line in the service
+     worker console. */
+  function renderTrouble(answer) {
+    var refused = answer && answer.expected > 0 && answer.installed === 0;
+    var trimmed = answer && answer.dropped > 0;
+    if (!refused && !trimmed) {
+      clTrouble.hidden = true;
+      clTrouble.textContent = '';
+      return;
+    }
+    clTrouble.hidden = false;
+    clTrouble.textContent = refused
+      ? 'Chrome is not holding these rules, so nothing is being cleaned' +
+        (answer.error ? ': ' + answer.error : '.')
+      : answer.dropped + (answer.dropped === 1 ? ' name is' : ' names are') +
+        ' past the number of rules Chrome will hold and were left out. They ' +
+        'are still removed when they arrive on a link alongside a name that fits.';
+  }
+
+  function renderAnswer(answer) {
+    renderRejected(answer && answer.rejected);
+    renderTrouble(answer);
+  }
+
   var saveCleanlinks = debounce(function () {
     var patch = {
       global: linesToList(clGlobal.value),
@@ -611,9 +640,7 @@
     UEStore.set('cleanlinks', patch).then(function () {
       say('Saved');
       return clValidate(patch);
-    }).then(function (answer) {
-      renderRejected(answer && answer.rejected);
-    });
+    }).then(renderAnswer);
   }, 350);
 
   function scopeCard(entry, index) {
@@ -682,9 +709,7 @@
     clLog.checked = value.log !== false;
     renderScoped();
     return clValidate(value);
-  }).then(function (answer) {
-    renderRejected(answer && answer.rejected);
-  });
+  }).then(renderAnswer);
 
   clGlobal.addEventListener('input', saveCleanlinks);
   clSkip.addEventListener('input', saveCleanlinks);

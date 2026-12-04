@@ -90,6 +90,15 @@ h3 { margin: 18px 0 6px; font-size: 13px; font-weight: 600; }
 .sub, .hint { color: var(--muted); font-size: 12.5px; margin: 0; }
 .hint { margin: 4px 0 8px; }
 
+/* A hint about the feature not working, as opposed to one explaining it.
+   Muted grey is right for guidance and wrong for "your settings are not in
+   force", which is the one thing on this page a reader must not skim past. */
+.hint.warn {
+  color: var(--danger);
+  border-left: 2px solid var(--danger);
+  padding-left: 8px;
+}
+
 .field { margin-bottom: 24px; }
 .field > label { display: block; font-weight: 500; margin-bottom: 2px; }
 label.small { font-weight: 400; font-size: 12px; color: var(--muted); }

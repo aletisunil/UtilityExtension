@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Utility Extension",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "Personal browser tweaks in one place: a calmer X, a blocked-account list, URL redirects, tracking parameters stripped out of links, and blurred AI side panels.",
   "permissions": [
     "storage",
