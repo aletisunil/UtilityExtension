@@ -569,6 +569,38 @@
   blurClaude.addEventListener('input', saveBlur);
   blurPerplexity.addEventListener('input', saveBlur);
 
+  // ------------------------------------------------------------- clean tab
+
+  var preview = document.getElementById('wallpaper-preview');
+
+  function renderWallpaper() {
+    UEStore.getWallpaper().then(function (dataUrl) {
+      if (dataUrl) {
+        preview.style.backgroundImage = 'url(' + dataUrl + ')';
+        preview.textContent = '';
+      } else {
+        preview.style.backgroundImage = '';
+        preview.textContent = 'No wallpaper set.';
+      }
+    });
+  }
+
+  document.getElementById('wallpaper-clear').addEventListener('click', function () {
+    UEStore.clearWallpaper().then(function () {
+      renderWallpaper();
+      say('Wallpaper removed');
+    });
+  });
+
+  /* Redrawn on change, because the upload happens on the new tab page and
+     not here: without this the preview stays stale until the settings page
+     is reloaded. */
+  chrome.storage.onChanged.addListener(function (changes, area) {
+    if (area === 'local' && changes[UEStore.WALLPAPER_KEY]) renderWallpaper();
+  });
+
+  renderWallpaper();
+
   // ----------------------------------------------------------- clean links
 
   var clGlobal = document.getElementById('cl-global');

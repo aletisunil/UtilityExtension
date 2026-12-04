@@ -945,28 +945,115 @@ async function main() {
     eq('switching it back on resumes without a reload',
       landedBack, `${base('news.test')}/on?id=7`);
 
-    /* ---------------- the new tab belongs to Chrome again */
+    /* ---------------- the new tab page (features/cleantab)
 
-    console.log('\n--- the new tab page ---');
+       The page replaces Chrome's new tab, and the thing that matters most
+       about it is what it does not look like. Chrome has to draw something
+       in the tab strip for whatever page it is showing, and with no icon
+       declared it falls back to the extension's own - so every new tab
+       carried the extension's logo, which is the one way a replacement page
+       gives itself away at a glance.
 
-    const newtab = await optionsPage.evaluate(async () => {
-      const manifest = chrome.runtime.getManifest();
-      const tab = await chrome.tabs.create({ active: false });
-      const url = tab.pendingUrl || tab.url || '';
-      await chrome.tabs.remove(tab.id);
-      return { overrides: manifest.chrome_url_overrides || null, url };
+       Checked at both ends: that the page declares an icon of its own, and
+       that the bytes behind it are a real PNG with nothing in it. */
+
+    console.log('\n--- the new tab page (features/cleantab) ---');
+
+    const override = await optionsPage.evaluate(() =>
+      (chrome.runtime.getManifest().chrome_url_overrides || {}).newtab || null);
+    eq('the manifest claims the new tab page',
+      override, 'features/cleantab/newtab.html');
+
+    /* Opened as chrome://newtab/ - what the browser does when you press
+       cmd-T - and not as the extension URL directly, so the override itself
+       is under test and not merely the page behind it.
+
+       chrome.tabs is no use for this. It keeps answering chrome://newtab/
+       however long you wait, because that is the tab's logical address; the
+       document it commits is the extension's. The committed URL is the one
+       that says whether the override took. */
+    const ntPage = await browser.newPage();
+    const asked = [];
+    const cdp = await ntPage.createCDPSession();
+    await cdp.send('Network.enable');
+    cdp.on('Network.requestWillBeSent', e => asked.push(e.request.url));
+    await ntPage.goto('chrome://newtab/', { waitUntil: 'load' });
+    await ntPage.evaluate(() => new Promise(r => setTimeout(r, 500)));
+
+    check('pressing cmd-T lands on it',
+      ntPage.url() === `chrome-extension://${id}/features/cleantab/newtab.html`,
+      ntPage.url());
+
+    const icon = await ntPage.evaluate(async () => {
+      const link = document.querySelector('link[rel~="icon"]');
+      if (!link) return { declared: false };
+      const bytes = new Uint8Array(
+        await fetch(link.href).then(r => r.arrayBuffer()));
+      return {
+        declared: true,
+        href: link.href,
+        // PNG magic, then width and height out of the IHDR header.
+        png: [...bytes.slice(0, 4)].join(','),
+        width: new DataView(bytes.buffer).getUint32(16),
+        height: new DataView(bytes.buffer).getUint32(20),
+        colourType: bytes[25],
+        size: bytes.length
+      };
     });
 
-    check('the manifest claims no new tab page',
-      newtab.overrides === null, JSON.stringify(newtab.overrides));
-    check('opening a new tab does not land on the extension',
-      !newtab.url.startsWith('chrome-extension://'), newtab.url);
+    eq('the new tab page is titled like Chrome\'s own',
+      await ntPage.title(), 'New Tab');
+    check('it declares an icon rather than leaving Chrome to pick one',
+      icon.declared, JSON.stringify(icon));
+    check('...and Chrome asks for that icon, not the extension\'s',
+      asked.some(u => u.endsWith('/features/cleantab/blank.png')) &&
+      !asked.some(u => /\/icons\/icon\d+\.png$/.test(u)),
+      JSON.stringify(asked.filter(u => /\.png$/.test(u))));
+    check('...which is a real PNG and not a 404 ntPage',
+      icon.png === '137,80,78,71', JSON.stringify(icon));
+    check('...one transparent pixel, so the tab strip shows no logo',
+      icon.width === 1 && icon.height === 1 && icon.colourType === 6,
+      JSON.stringify(icon));
 
-    const gone = await optionsPage.evaluate(() =>
-      fetch(chrome.runtime.getURL('features/cleantab/newtab.html'))
-        .then(r => r.ok).catch(() => false));
-    check('the new tab page is gone from the package, not just unreferenced',
-      gone === false, `fetch resolved ok=${gone}`);
+    /* The upload is the whole feature. Driven through the ntPage's own file
+       input, so the FileReader path a user takes is the one under test. */
+    const shown = await ntPage.evaluate(async () => {
+      // A 2x2 red PNG, built here so the test carries no binary fixture.
+      const canvas = new OffscreenCanvas(2, 2);
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ff0000';
+      ctx.fillRect(0, 0, 2, 2);
+      const blob = await canvas.convertToBlob({ type: 'image/png' });
+      const file = new File([blob], 'wallpaper.png', { type: 'image/png' });
+
+      const input = document.getElementById('image-upload');
+      const dt = new DataTransfer();
+      dt.items.add(file);
+      input.files = dt.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+
+      await new Promise(r => setTimeout(r, 600));
+      const painted = getComputedStyle(
+        document.getElementById('background-container')).backgroundImage;
+      const stored = await window.UEStore.getWallpaper();
+      return { painted, storedPrefix: (stored || '').slice(0, 22) };
+    });
+
+    check('uploading a picture paints it on the new tab',
+      /^url\("data:image\/png;base64,/.test(shown.painted),
+      shown.painted.slice(0, 60));
+    eq('...and keeps it, as an image, in local storage',
+      shown.storedPrefix, 'data:image/png;base64,');
+
+    await ntPage.reload({ waitUntil: 'load' });
+    await ntPage.evaluate(() => new Promise(r => setTimeout(r, 500)));
+    const survived = await ntPage.evaluate(() => getComputedStyle(
+      document.getElementById('background-container')).backgroundImage);
+    check('...and still has it after the tab is opened again',
+      /^url\("data:image\/png;base64,/.test(survived), survived.slice(0, 60));
+
+    await ntPage.screenshot({ path: path.join(ARTIFACTS, 'newtab.png') });
+    await ntPage.close();
 
     /* ---------------- the settings page */
 
@@ -996,7 +1083,8 @@ async function main() {
     }));
 
     check('the sidebar is one entry per page, X first',
-      ui.rail.join(' ') === 'x redirector blurPanels cleanlinks', ui.rail.join(' '));
+      ui.rail.join(' ') === 'x cleantab redirector blurPanels cleanlinks',
+      ui.rail.join(' '));
     check('every rail entry has a pane behind it',
       ui.rail.every(r => ui.panes.includes(r)), JSON.stringify(ui.panes));
     check('the removed features left no pane or section behind',
@@ -1084,7 +1172,7 @@ async function main() {
     check('the popup is grouped the same way, in the same order',
       popupRows.join(' | ') ===
         '# X | Hide promoted posts | Blocked accounts | ' +
-        '# Elsewhere | URL redirector | Blur AI side panels | Clean links',
+        '# Elsewhere | Clean new tab | URL redirector | Blur AI side panels | Clean links',
       popupRows.join(' | '));
     await popup.screenshot({ path: path.join(ARTIFACTS, 'popup.png') });
     await popup.close();
@@ -1124,21 +1212,37 @@ async function main() {
       pruned.after.includes('xAds') && pruned.after.includes('xBlocklist'),
       JSON.stringify(pruned.after));
 
-    /* The new tab page kept its wallpaper in storage.local as a base64 data
-       URL - megabytes of it - under a key that is not a namespace, so the
-       prune above cannot see it. Anyone who set one is still carrying it. */
+    /* The same mechanism for storage.local, which holds the caches and logs
+       that are deliberately not namespaces and so are invisible to the prune
+       above. Its list is empty, and these checks are about what it must not
+       do while it is.
+
+       The wallpaper is named here because it was on that list for one
+       release. It is a user's own uploaded picture, held under a key that
+       looks exactly like a leftover, and the prune deleted it on the next
+       reload - silently, since nothing asks before clearing what it thinks
+       is dead. Anything the extension still reads has to survive. */
     const localPruned = await optionsPage.evaluate(async () => {
-      await chrome.storage.local.set({ 'cleantab.backgroundImage': 'data:image/png;base64,AAAA' });
+      await chrome.storage.local.set({
+        'cleantab.backgroundImage': 'data:image/png;base64,AAAA',
+        'xTheme.cache': 'left behind by a feature that is gone'
+      });
       const dropped = await window.UEStore.pruneRemovedLocalKeys();
       const after = Object.keys(await chrome.storage.local.get(null));
-      return { dropped, after };
+      const wallpaper = await window.UEStore.getWallpaper();
+      return { dropped, after, wallpaper, list: window.UEStore.REMOVED_LOCAL_KEYS };
     });
-    check('the old wallpaper is cleared out of local storage too',
-      localPruned.dropped.includes('cleantab.backgroundImage') &&
-      !localPruned.after.includes('cleantab.backgroundImage'),
-      JSON.stringify(localPruned));
-    check('...without touching a log that is still in use',
+    check('an uploaded wallpaper survives the prune',
+      localPruned.wallpaper === 'data:image/png;base64,AAAA',
+      JSON.stringify(localPruned.wallpaper));
+    check('...and is not on the list of things to clear',
+      localPruned.list.indexOf('cleantab.backgroundImage') === -1,
+      JSON.stringify(localPruned.list));
+    check('...nor is a log that is still in use',
       localPruned.after.includes('xAds.log'), JSON.stringify(localPruned.after));
+    check('the prune drops only what it was told to',
+      localPruned.dropped.length === 0 &&
+      localPruned.after.includes('xTheme.cache'), JSON.stringify(localPruned));
 
     /* ---------------- nothing threw anywhere
 
@@ -1230,7 +1334,7 @@ async function main() {
   /* A floor on how much ran. Deleting a block of assertions along with the
      feature it covered leaves the suite green at a smaller number, which reads
      as a pass. Raise this deliberately when adding coverage. */
-  const FLOOR = 140;
+  const FLOOR = 150;
   if (results.length < FLOOR) {
     console.log(`\n\x1b[31mFAIL\x1b[0m  only ${results.length} checks ran, expected at least ${FLOOR}`);
     console.log('        a block of assertions has probably been deleted');

@@ -19,6 +19,7 @@ features there are.
 
 | Feature | Where | What it does |
 | --- | --- | --- |
+| Clean new tab | New tab | A blank new tab with your own wallpaper, and no extension icon on it |
 | URL redirector | Sites you name | Rewrites URLs using rules you write |
 | Blur AI side panels | chatgpt.com, claude.ai, perplexity.ai | Blurs the chat sidebar until you hover it |
 | Clean links | Every site | Strips tracking parameters out of URLs before the request is sent |
@@ -153,6 +154,27 @@ Shorteners that reveal their destination only after a round trip (`t.co`,
 `lnkd.in`, `bit.ly`) carry no URL to read, so they are handled separately: any
 navigation that arrives somewhere via a redirect is matched against the rules on
 arrival.
+
+## Clean new tab
+
+A blank page with your own wallpaper, in place of Chrome's new tab. Upload from
+the button in the bottom-right corner, which fades in when you reach for it. The
+image is a base64 data URL in `storage.local` - far past the 8KB sync allows for
+a single item, so it stays on the machine it was uploaded on.
+
+The detail that matters is the tab strip. Chrome has to draw something there for
+whatever page it is showing, and with no icon declared it falls back to the
+extension's own - so a replacement new tab advertises the extension on every
+tab, which is exactly how it stops feeling like your browser. The page declares
+`blank.png`, one fully transparent pixel, and Chrome takes it: the suite asserts
+Chrome requests that file and never asks for `icons/icon16.png`. The title is
+`New Tab`, the same as Chrome's.
+
+What cannot be fixed is the switch. `chrome_url_overrides` is read when the
+extension loads, so no setting can hand the new tab back at runtime; the toggle
+controls the wallpaper only. To get Chrome's own new tab - search box, shortcuts,
+Customize Chrome - turn the extension off. The settings page says so in place of
+pretending the switch does more.
 
 ## Clean links
 
@@ -309,16 +331,24 @@ changes constantly - and on a dark-mode X they half-applied, leaving a light
 timeline beside dark sidebar cards and unreadable menu text. A theme layer is
 either kept current or it is wrong in ways you notice every day.
 
-Clean New Tab went after that, and for a different reason: it could not keep
-the promise its own switch made. A `chrome_url_overrides` entry is fixed in the
-manifest, so Chrome hands over every new tab for as long as the extension is
-installed. The toggle only ever decided whether a wallpaper was drawn on the
-page that had already replaced Chrome's - the settings page said so in its own
-hint text. A switch that cannot do the thing it is named after is worse than no
-switch, and there is no API to make it work. Clean Links took its place.
+Clean New Tab was removed too, and then put back, which is the more useful
+story. It went because every new tab carried the extension's icon in the tab
+strip and so announced itself constantly - and I read that as a complaint about
+the takeover rather than about the icon, and deleted the feature. It was the
+icon. The page is back, with a blank one declared; see **Clean new tab** above.
+
+Two things are worth keeping from that. Removing a feature deleted the
+wallpaper someone had uploaded, because the key went straight onto
+`REMOVED_LOCAL_KEYS` and the next reload cleared it - a user's own file, with
+nothing asked first. That list is empty now, and the suite checks the wallpaper
+survives a prune. And the switch on this feature still cannot do the whole of
+what its name says: `chrome_url_overrides` is fixed in the manifest, so Chrome
+hands over every new tab for as long as the extension is installed, and the
+toggle only decides whether a wallpaper is drawn. The settings page says that
+outright rather than implying a switch that works.
 
 `UEStore.pruneRemovedNamespaces()` clears the settings each removed feature left
 in sync storage, on install and on update, so none of this is still occupying
-quota. `UEStore.pruneRemovedLocalKeys()` does the same for the wallpaper, which
-was a base64 data URL in `storage.local` under a key that is not a namespace and
-so is invisible to the first. There are tests for both.
+quota. `UEStore.pruneRemovedLocalKeys()` does the same for `storage.local` keys
+that are not namespaces and so are invisible to the first. There are tests for
+both.

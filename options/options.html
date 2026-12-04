@@ -152,6 +152,34 @@
       </section>
 
       <!-- ------------------------------------------------ redirector -->
+      <section id="pane-cleantab" class="pane">
+        <header class="pane-head">
+          <div>
+            <h2>Clean new tab</h2>
+            <p class="sub">Replaces the new tab page with a blank one and your own wallpaper.</p>
+          </div>
+          <label class="switch"><input type="checkbox" data-toggle="cleantab"><span class="track"></span></label>
+        </header>
+
+        <p class="hint">This switch controls the wallpaper. Whether the page is replaced at all is fixed by
+          Chrome when the extension loads and no setting can reach it - to get Chrome's own new tab back,
+          turn the extension off or remove it.</p>
+
+        <div class="field">
+          <label>Wallpaper</label>
+          <div id="wallpaper-preview" class="preview">No wallpaper set.</div>
+          <div class="row-actions">
+            <button id="wallpaper-clear" class="btn ghost">Remove wallpaper</button>
+          </div>
+          <p class="hint">Upload from the button in the bottom-right corner of a new tab. The image is kept on
+            this device only - it is far too large to sync.</p>
+        </div>
+
+        <p class="hint">The tab itself carries no icon, so a new tab does not announce the extension in the
+          tab strip. That is a blank pixel declared by the page: without one Chrome falls back to the
+          extension's own icon.</p>
+      </section>
+
       <section id="pane-redirector" class="pane">
         <header class="pane-head">
           <div>

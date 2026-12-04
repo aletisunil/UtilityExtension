@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>New Tab</title>
+
+  <!-- A blank 1x1, and the whole point of it.
+
+       Chrome has to put something in the tab strip for a page it is showing.
+       With no icon declared it falls back to the extension's own, so every
+       new tab advertised the extension - which is the one thing this page is
+       not supposed to look like. Declaring an icon takes that choice back,
+       and a fully transparent pixel is the closest an extension page can get
+       to Chrome's own new tab, which shows no icon at all. -->
+  <link rel="icon" type="image/png" href="blank.png">
+
+  <link rel="stylesheet" href="newtab.css">
+</head>
+
+<body>
+  <div id="background-container"></div>
+
+  <div id="controls">
+    <input type="file" id="image-upload" accept="image/*" hidden>
+    <button id="clear-btn" class="control-btn" title="Remove Background Image" hidden>
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+        stroke-linecap="round">
+        <line x1="18" y1="6" x2="6" y2="18"></line>
+        <line x1="6" y1="6" x2="18" y2="18"></line>
+      </svg>
+    </button>
+    <button id="upload-btn" class="control-btn" title="Upload Background Image">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+        <polyline points="17 8 12 3 7 8"></polyline>
+        <line x1="12" y1="3" x2="12" y2="15"></line>
+      </svg>
+    </button>
+  </div>
+
+  <script src="../../lib/defaults.js"></script>
+  <script src="../../lib/storage.js"></script>
+  <script src="newtab.js"></script>
+</body>
+
+</html>

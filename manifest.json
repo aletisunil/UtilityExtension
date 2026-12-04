@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Utility Extension",
-  "version": "1.6.1",
-  "description": "Personal browser tweaks in one place: a calmer X, a blocked-account list, URL redirects, tracking parameters stripped out of links, and blurred AI side panels.",
+  "version": "1.7.0",
+  "description": "Personal browser tweaks in one place: a calmer X, a blocked-account list, a clean new tab, URL redirects, tracking parameters stripped out of links, and blurred AI side panels.",
   "permissions": [
     "storage",
     "declarativeNetRequestWithHostAccess",
@@ -17,6 +17,10 @@
   "background": {
     "service_worker": "background.js"
   },
+  "chrome_url_overrides": {
+    "newtab": "features/cleantab/newtab.html"
+  },
+
   "action": {
     "default_popup": "popup/popup.html",
     "default_icon": {
