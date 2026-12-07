@@ -1024,6 +1024,79 @@ async function main() {
     check('...and a name whose rule was dropped is still removed alongside one that fits',
       overflow.lastNameStillRemoved, JSON.stringify(overflow));
 
+    /* ---------------- the rebuild that was not needed
+
+       applyRules runs from init, and init runs on every service worker start.
+       It used to rebuild unconditionally, which cost nothing anyone would
+       notice once - and a worker start is not once. The worker is terminated
+       after about 30 seconds idle and any navigation brings it back, so a
+       browsing session is a long run of cold starts, each tearing down 61
+       regex rules and recompiling the identical set. Dynamic rules are
+       Chrome's and outlive the worker; it was rebuilding what it was handed.
+
+       Driven here as two applies in a row, which is the state a cold start
+       finds: the rules in place, the stamp stored, the config unchanged. The
+       cold start itself is measured in test/repro-perf.js, which waits the
+       worker out - too slow to belong in the gate, and the decision is what
+       can regress. */
+    const rebuild = await worker.evaluate(async () => {
+      const cfg = await self.UEStore.get('cleanlinks');
+
+      // A changed config, so the first of these has work to do.
+      const edited = Object.assign({}, cfg,
+        { global: cfg.global.concat('ue_rebuild_probe') });
+      await self.UECleanLinks.applyRules(edited);
+      const onChange = Object.assign({}, self.UECleanLinks.lastApply());
+      const afterChange = (await chrome.declarativeNetRequest.getDynamicRules()).length;
+
+      // The same config again. This is what a worker start asks for.
+      await self.UECleanLinks.applyRules(edited);
+      const onRestart = Object.assign({}, self.UECleanLinks.lastApply());
+      const afterRestart = (await chrome.declarativeNetRequest.getDynamicRules()).length;
+
+      /* The stamp has to be wrong in a way the live rules cannot hide. Rules
+         cleared behind the extension's back, stamp left naming them: skipping
+         on the stamp alone would call this correct and leave the feature
+         installed-looking and dead. */
+      await chrome.declarativeNetRequest.updateDynamicRules({
+        removeRuleIds: (await chrome.declarativeNetRequest.getDynamicRules())
+          .map(r => r.id)
+      });
+      await self.UECleanLinks.applyRules(edited);
+      const onCleared = Object.assign({}, self.UECleanLinks.lastApply());
+      const afterCleared = (await chrome.declarativeNetRequest.getDynamicRules()).length;
+
+      // Put the stored config back in force for what follows.
+      await self.UECleanLinks.applyRules(cfg);
+      return {
+        onChange, afterChange, onRestart, afterRestart, onCleared, afterCleared,
+        stampKey: self.UECleanLinks.STAMP_KEY,
+        prunedLocal: self.UEStore.REMOVED_LOCAL_KEYS
+      };
+    });
+
+    check('an edit to the lists rebuilds the rules',
+      rebuild.onChange.rebuilt === true && rebuild.afterChange > 0,
+      JSON.stringify({ apply: rebuild.onChange, live: rebuild.afterChange }));
+    check('...and asking for the same rules again rebuilds nothing',
+      rebuild.onRestart.rebuilt === false &&
+      rebuild.afterRestart === rebuild.afterChange,
+      JSON.stringify({ apply: rebuild.onRestart, live: rebuild.afterRestart }));
+    check('...while reporting them as installed, so the settings page is not told the feature is off',
+      rebuild.onRestart.installed === rebuild.afterChange &&
+      rebuild.onRestart.error === null,
+      JSON.stringify(rebuild.onRestart));
+    check('rules cleared behind its back are rebuilt, stamp or no stamp',
+      rebuild.onCleared.rebuilt === true &&
+      rebuild.afterCleared === rebuild.afterChange,
+      JSON.stringify({ apply: rebuild.onCleared, live: rebuild.afterCleared }));
+    /* The wallpaper was deleted out from under a user exactly this way: a
+       live key that looked like a leftover, named on the prune list. The
+       stamp is the next key with that shape. */
+    check('the rules stamp is not on the list of local keys to clear',
+      rebuild.prunedLocal.indexOf(rebuild.stampKey) === -1,
+      `${rebuild.stampKey} vs ${JSON.stringify(rebuild.prunedLocal)}`);
+
     /* Switching it off has to stop the rewriting, not just stop the logging.
        The rules live in Chrome rather than in the page, so a toggle that only
        reached the content script would leave them installed and the feature
@@ -1555,21 +1628,58 @@ async function main() {
           .filter(m => typeof self[m] === 'object'),
         store: typeof self.UEStore.logs.cleanlinks.append,
         /* The route reporter's hosts are read out of the manifest rather than
-           written again in JavaScript, so the filter cannot drift from what
-           the extension actually injects into. If a content script is added
-           for a new host, this list grows with it. */
+           written again in JavaScript, so the filter cannot drift from where
+           the listening scripts are actually injected.
+
+           This used to assert the hosts of EVERY content_scripts entry, and
+           so pinned the bug in place. Only blur-panels calls onNavigate, and
+           it is not on X - but x.com was watched all the same, and every
+           route change there started the worker to deliver a message with
+           nothing listening. On a site that is nothing but route changes. */
         routeHosts: self.UENavigation.hostsFromManifest(),
-        manifestHosts: (chrome.runtime.getManifest().content_scripts || [])
+        routeListeners: self.UENavigation.LISTENERS,
+        listeningHosts: (chrome.runtime.getManifest().content_scripts || [])
+          .filter(e => (e.js || []).some(f => self.UENavigation.LISTENERS.includes(f)))
+          .flatMap(e => e.matches)
+          .map(p => (p.split('://')[1] || '').split('/')[0].replace(/^\*\./, '')),
+        allInjectedHosts: (chrome.runtime.getManifest().content_scripts || [])
           .flatMap(e => e.matches)
           .map(p => (p.split('://')[1] || '').split('/')[0].replace(/^\*\./, ''))
       }));
       check('every background module came up in the worker',
         state.modules.length === 5, JSON.stringify(state.modules));
-      check('the route reporter watches exactly the hosts the manifest injects into',
+      check('the route reporter watches every host whose scripts listen for it',
         state.routeHosts.length > 0 &&
-          state.manifestHosts.every(h => state.routeHosts.includes(h)),
-        `watching ${JSON.stringify(state.routeHosts)}, manifest has ` +
-        `${JSON.stringify([...new Set(state.manifestHosts)])}`);
+          [...new Set(state.listeningHosts)].every(h => state.routeHosts.includes(h)),
+        `watching ${JSON.stringify(state.routeHosts)}, listening hosts are ` +
+        `${JSON.stringify([...new Set(state.listeningHosts)])}`);
+      check('...and watches nothing else, so a route change nobody is listening for is free',
+        state.routeHosts.every(h => state.listeningHosts.includes(h)) &&
+          state.routeHosts.length < [...new Set(state.allInjectedHosts)].length,
+        `watching ${JSON.stringify(state.routeHosts)}, the manifest injects ` +
+        `into ${JSON.stringify([...new Set(state.allInjectedHosts)])}`);
+      /* The one thing the manifest cannot say. UENavigation.LISTENERS names
+         the content scripts that call UEDom.onNavigate, and nothing at
+         runtime can check that claim - so it is checked here, against the
+         files. A feature that starts asking for route changes without being
+         named there would get none, silently, which is the exact shape of
+         the bug this module was written to fix. */
+      {
+        const callers = [];
+        for (const dir of fs.readdirSync(path.join(ROOT, 'features'))) {
+          const file = path.join(ROOT, 'features', dir, 'content.js');
+          if (!fs.existsSync(file)) continue;
+          if (/UEDom\.onNavigate\s*\(/.test(fs.readFileSync(file, 'utf8'))) {
+            callers.push(`features/${dir}/content.js`);
+          }
+        }
+        check('the scripts it names are exactly the ones that call onNavigate',
+          callers.length > 0 &&
+            callers.slice().sort().join(',') ===
+            state.routeListeners.slice().sort().join(','),
+          `named ${JSON.stringify(state.routeListeners)}, on disk ` +
+          `${JSON.stringify(callers)}`);
+      }
       check('nothing logged an error in the service worker',
         errors.length === 0, JSON.stringify(errors));
     }

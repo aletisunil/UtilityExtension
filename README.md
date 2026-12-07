@@ -288,6 +288,24 @@ holding the rules.
 asked for and the one you were sent to can be compared, and it changes nothing:
 if that listener never ran, the cleaning would be identical.
 
+The rules are built when something changes, and not on every worker start.
+They used to be rebuilt on every one, because `applyRules` runs from `init` and
+`init` runs whenever the worker comes up. Dynamic rules belong to Chrome and
+outlive the worker, so that was rebuilding what it had just been handed:
+instrumented to log what it found before writing, every start after the first
+found the same 62 rules and wrote the same 62 back, 3 out of 3 - 61 regex rules
+recompiled to arrive where it already was, at 5 to 9ms a time. Cheap once, and
+a worker start is not once: the worker goes after about 30 seconds idle and any
+navigation brings it back.
+
+So a fingerprint of the rules last installed is kept beside them, in
+`storage.local`. A rebuild is skipped only when that fingerprint and the live
+rule count both agree; the fingerprint alone would call the rules correct after
+something else had cleared them, which is the silent-dead-feature failure this
+feature has already shipped once. The suite drives all three cases: an edit
+rebuilds, the same config again does not, and rules cleared behind its back are
+rebuilt whatever the fingerprint says.
+
 Three limits worth knowing. Chrome matches `removeParams` against standard form
 encoding, so a name needing escapes is not reliably removable - those are
 rejected in settings rather than silently ignored. A `#fragment` never reaches
@@ -351,11 +369,25 @@ change.
   lives in the page's own JavaScript world, and a content script runs in an
   isolated one, so patching `history` there patches the copy the page never
   calls. `lib/navigation.js` watches `chrome.webNavigation` instead and tells
-  the tab, filtered to the hosts read out of the manifest so it cannot drift
-  from what is actually injected. This was wrong for a while and invisible,
-  because the mutation observer beside it catches the DOM churn a route change
-  usually brings; a route that only restyles the layout brings none, and the
-  suite now drives exactly that one.
+  the tab, filtered to the hosts of the content scripts that actually listen,
+  read out of the manifest so it cannot drift from where those are injected.
+  This was wrong for a while and invisible, because the mutation observer
+  beside it catches the DOM churn a route change usually brings; a route that
+  only restyles the layout brings none, and the suite now drives exactly that
+  one.
+
+  The filter was first written against *every* content script host, on the
+  reasoning that a filter taken from the manifest cannot drift from what is
+  injected. True, and the wrong invariant: what must not drift is who is
+  listening. Only blur panels asks for this signal, and it is not on X - but
+  x.com was watched all the same. A service worker is terminated after about
+  30 seconds idle, and one `history.pushState` started it again every time, 3
+  out of 3 measured. X is nothing but `pushState`, so every click that changed
+  the route paid a full worker start to deliver a message with nothing
+  listening. It now watches the four chat hosts: 4 route changes on x.com
+  deliver no event at all, and 4 on claude.ai deliver four. The manifest
+  cannot say which scripts call `UEDom.onNavigate`, so the suite checks that
+  claim against the files on disk.
 - **Clean links**: every parameter name is in settings. A site that starts
   using a new tracking parameter is one line in a textarea, and a site this
   breaks is one line removed. If Chrome ever declines the rules, the clean
@@ -449,6 +481,18 @@ node test/repro-bugs.js   # the five bugs that were found by reading it
 Kept because it is the record of a fix rather than a guard on it. It drives
 each of those five end to end - six claims failed when it was written, none do
 now - and the guards themselves live in `npm test` where they will run again.
+
+```bash
+node test/repro-perf.js   # two costs the extension paid for nothing
+```
+
+The same thing for the route filter and the rule rebuild above: three of its
+four claims failed when it was written. It is slow on purpose. An MV3 worker
+is terminated after about 30 seconds idle, and waiting that out is the only
+honest way to get a cold start, so it sits outside `npm test` while the
+decisions it measures are guarded inside it. An earlier version of it attached
+a debugger first and found nothing wrong at all - DevTools pins a service
+worker alive, so it had measured a worker that never slept.
 
 ```bash
 node test/online.js   # checks the live blocklist URL still parses

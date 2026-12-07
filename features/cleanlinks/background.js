@@ -298,8 +298,33 @@
      rules did not take. A feature whose rules were refused looks exactly like
      one that is working until you open the worker console, which is how the
      2KB bug above reached a release. */
-  var lastApply = { expected: 0, installed: 0, dropped: 0, error: null };
+  var lastApply = { expected: 0, installed: 0, dropped: 0, error: null, rebuilt: false };
   var applying = Promise.resolve();
+
+  /* What the rules were last built from, kept beside them.
+
+     Dynamic rules belong to Chrome, not to this worker: they outlive it. But
+     applyRules runs from init, which runs on every worker start, and it used
+     to rebuild unconditionally. Measured, by logging what it found before it
+     wrote: every start after the first found the same 62 rules and wrote the
+     same 62 back, 3 out of 3 - 61 regex rules recompiled to arrive at the
+     state it had been handed, at 5 to 9ms a time.
+
+     None of which would matter if a worker start were rare. It is not. The
+     worker is terminated after about 30 seconds idle and any navigation
+     brings it back, so this was paid through a whole browsing session.
+
+     So the rebuild asks first. Two things have to agree before it is skipped:
+     this stamp, which says what the rules were built from, and the live count,
+     which says they are still there - the stamp alone would call them correct
+     after something else had cleared them. Either one short of the other, and
+     they are rebuilt.
+
+     storage.local, not sync: this describes what is installed on this machine
+     and has no business following the user to another one. Written only after
+     the rules it describes are in, so a refused write leaves the stamp
+     naming the set that is actually live. */
+  var STAMP_KEY = 'cleanlinks.rulesStamp';
 
   function applyRules(config) {
     if (!chrome[DNR]) {
@@ -326,23 +351,55 @@
         'Chrome\'s limit of ' + limit + ' were left out');
     }
 
-    applying = chrome[DNR].getDynamicRules().then(function (existing) {
-      var mine = existing
-        .filter(function (rule) { return rule.id >= FIRST_RULE_ID; })
-        .map(function (rule) { return rule.id; });
-      return chrome[DNR].updateDynamicRules({ removeRuleIds: mine, addRules: rules });
-    }).then(function () {
-      lastApply = {
-        expected: expected, installed: rules.length, dropped: dropped, error: null
-      };
-      console.log('[UtilityExtension][cleanlinks] ' + rules.length + ' rules active');
-      return rules;
+    /* The stamp is of the rules actually being sent, after the truncation
+       above, so a set cut short by the ceiling can never read as a whole one
+       and go unrebuilt when the ceiling moves. */
+    var stamp = JSON.stringify(rules);
+
+    applying = Promise.all([
+      chrome[DNR].getDynamicRules(),
+      chrome.storage.local.get(STAMP_KEY)
+    ]).then(function (both) {
+      var mine = both[0].filter(function (rule) { return rule.id >= FIRST_RULE_ID; });
+      var last = both[1][STAMP_KEY];
+
+      if (last && last.stamp === stamp && mine.length === rules.length) {
+        lastApply = {
+          expected: expected, installed: mine.length, dropped: dropped,
+          error: null, rebuilt: false
+        };
+        /* Said out loud, because a feature that is silently doing nothing and
+           one that is silently doing the right thing read the same in a
+           console, and this repo has shipped the first of those before. */
+        console.log('[UtilityExtension][cleanlinks] ' + mine.length +
+          ' rules already installed, left alone');
+        return rules;
+      }
+
+      var write = {};
+      write[STAMP_KEY] = { stamp: stamp, count: rules.length };
+      return chrome[DNR].updateDynamicRules({
+        removeRuleIds: mine.map(function (rule) { return rule.id; }),
+        addRules: rules
+      }).then(function () {
+        // After the rules, never before: a stamp naming a set that was
+        // refused would skip the rebuild that is owed.
+        return chrome.storage.local.set(write);
+      }).then(function () {
+        lastApply = {
+          expected: expected, installed: rules.length, dropped: dropped,
+          error: null, rebuilt: true
+        };
+        console.log('[UtilityExtension][cleanlinks] ' + rules.length + ' rules active');
+        return rules;
+      });
     }).catch(function (err) {
       lastApply = {
         expected: expected,
         installed: 0,
         dropped: dropped,
-        error: String((err && err.message) || err)
+        error: String((err && err.message) || err),
+        rebuilt: true
       };
       console.error('[UtilityExtension][cleanlinks] could not install rules:', err);
       return [];
@@ -451,6 +508,11 @@
 
   root.UECleanLinks = {
     init: init,
+    // What the last rebuild decided, including whether it rebuilt anything.
+    // Read by the suite, which has no other way to tell a skipped rebuild
+    // from one that happened and changed nothing.
+    lastApply: function () { return lastApply; },
+    STAMP_KEY: STAMP_KEY,
     clean: clean,
     rulesFrom: rulesFrom,
     applyRules: applyRules,
