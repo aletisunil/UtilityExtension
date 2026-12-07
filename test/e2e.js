@@ -78,7 +78,17 @@ function serveList() {
     }
     seen.push({ host: (req.headers.host || '').split(':')[0], target: req.url });
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-    res.end('<!doctype html><title>page</title><p>served</p>');
+    /* The icon is declared so that Chrome does not go looking for one.
+
+       This server answers every path with this page, /favicon.ico included,
+       so a page that declared no icon had Chrome ask for one straight after
+       the document - and lastFor below, reading "the last request", returned
+       the favicon instead of the navigation whenever it arrived in time. It
+       usually did not. Chrome sends no sec-fetch-dest over plain http, so
+       there is nothing in the request to tell the two apart; the fix is for
+       the second request not to happen. */
+    res.end('<!doctype html><title>page</title>' +
+      '<link rel="icon" href="data:,"><p>served</p>');
   });
   return new Promise(resolve => {
     server.listen(0, '127.0.0.1', () => resolve({
@@ -87,8 +97,12 @@ function serveList() {
       url: `http://127.0.0.1:${server.address().port}/blocklist.txt`,
       hitCount: () => hits,
       seen,
-      // The last request for a host, which is the one a navigation just made.
-      lastFor: (host) => [...seen].reverse().find(r => r.host === host) || null
+      /* The last navigation for a host. The declared icon above is what
+         makes "last request" mean that; /favicon.ico is excluded as well, so
+         a client that asks for one anyway cannot quietly answer a different
+         question than the one each check below is asking. */
+      lastFor: (host) => [...seen].reverse().find(r =>
+        r.host === host && r.target !== '/favicon.ico') || null
     }));
   });
 }
