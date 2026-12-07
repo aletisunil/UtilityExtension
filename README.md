@@ -174,9 +174,60 @@ The detail that matters is the tab strip. Chrome has to draw something there for
 whatever page it is showing, and with no icon declared it falls back to the
 extension's own - so a replacement new tab advertises the extension on every
 tab, which is exactly how it stops feeling like your browser. The page declares
-`blank.png`, one fully transparent pixel, and Chrome takes it: the suite asserts
-Chrome requests that file and never asks for `icons/icon16.png`. The title is
-`New Tab`, the same as Chrome's.
+Chrome's own logo and Chrome takes it: the suite asserts Chrome requests that
+file and never asks for `icons/icon16.png`. The title is `New Tab`, the same as
+Chrome's.
+
+That icon was a transparent pixel first, reasoning that Chrome's own new tab
+shows no icon and the nearest thing to no icon is an invisible one. True of the
+horizontal tab strip, where the tab still carries its title. Collapsed vertical
+tabs show the favicon and nothing else, and there an invisible icon is an empty
+square indistinguishable from any other empty square - the tab became the one
+you could not find.
+
+Two files, because the mark needs to suit the strip it sits in:
+
+| File | Ring | Source |
+|---|---|---|
+| `chrome-logo.png` | white | Chrome's own mark, 64px, out of the Google Chrome Framework bundle |
+| `chrome-logo-dark.png` | `#202124` | the same mark, ring recoloured here |
+
+Chrome ships no dark-mode logo - the framework resources, `Assets.car` and all
+three `.pak` archives carry one mark, white ring, in every size. On a dark tab
+strip that ring is a bright halo, so the dark one is made by recolouring it.
+
+`favicon.js` picks between them, and the reason it is script is worth keeping.
+**Chrome does not implement `media` on a favicon link.** Measured on Chrome
+158, loading the real page five ways:
+
+| Icons declared | What Chrome fetched |
+|---|---|
+| unconditional, then dark with `media` | both - and it paints the light one |
+| dark with `media`, then unconditional | the light one |
+| light and dark, both with `media` | nothing at all |
+| dark and light, both with `media` | nothing at all |
+| dark alone, with `media` | nothing at all |
+
+A link carrying `media` is skipped outright, so the version that reads
+correctly - one icon per scheme - leaves Chrome with no icon and sends it
+straight back to the extension's own. Safari and Firefox do honour `media`,
+which is exactly what makes the broken markup look right. The page therefore
+declares one icon and `favicon.js` corrects it from `matchMedia`, running in
+`<head>` so it beats Chrome's low-priority favicon fetch; in dark mode the
+light file is never requested at all. It also listens for a theme change,
+because the tab outlives one.
+
+The suite asserts the claim that was actually false. The first version of this
+test emulated each scheme with `emulateMediaFeatures` and passed while the tab
+strip was visibly wrong: emulation forces the media feature inside the renderer
+and changes which icons Chrome fetches, so it never saw the real selection, and
+the dark assertion used `includes`, which holds just as well when Chrome
+fetches both files and paints the wrong one. It now launches a `--force-dark-mode`
+browser, loads the page for real, and demands exactly one file.
+
+It is Google's trademark on a page that is not Google's, and the dark one is a
+trademark this repo altered. Fine for an extension loaded unpacked in your own
+browser; a thing to settle before it is ever published.
 
 What cannot be fixed is the switch. `chrome_url_overrides` is read when the
 extension loads, so no setting can hand the new tab back at runtime; the toggle
@@ -326,7 +377,7 @@ the limitation is not there, and will say so if it ever stops being true.
 ### A known limitation of the new tab
 
 The extension's icon appears in the tab strip for a moment when you open a new
-tab, then is replaced by the blank one. This is accepted, not outstanding.
+tab, then is replaced by Chrome's. This is accepted, not outstanding.
 
 Chrome paints the tab the instant it is opened, which is before the page
 exists, and for a `chrome-extension://` page it uses the extension's icon as
@@ -431,7 +482,7 @@ Clean New Tab was removed too, and then put back, which is the more useful
 story. It went because every new tab carried the extension's icon in the tab
 strip and so announced itself constantly - and I read that as a complaint about
 the takeover rather than about the icon, and deleted the feature. It was the
-icon. The page is back, with a blank one declared; see **Clean new tab** above.
+icon. The page is back, with Chrome's own declared; see **Clean new tab** above.
 
 Two things are worth keeping from that. Removing a feature deleted the
 wallpaper someone had uploaded, because the key went straight onto

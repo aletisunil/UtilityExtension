@@ -6,15 +6,31 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>New Tab</title>
 
-  <!-- A blank 1x1, and the whole point of it.
+  <!-- Chrome's own logo, and the whole point of it.
 
        Chrome has to put something in the tab strip for a page it is showing.
        With no icon declared it falls back to the extension's own, so every
        new tab advertised the extension - which is the one thing this page is
-       not supposed to look like. Declaring an icon takes that choice back,
-       and a fully transparent pixel is the closest an extension page can get
-       to Chrome's own new tab, which shows no icon at all. -->
-  <link rel="icon" type="image/png" href="blank.png">
+       not supposed to look like. Declaring an icon takes that choice back.
+
+       This was a transparent pixel for a while, on the reasoning that Chrome's
+       own new tab shows no icon. That holds only in the horizontal tab strip,
+       where the tab still carries its title. Collapsed vertical tabs show the
+       favicon and nothing else, and there a transparent pixel is an empty
+       square you cannot tell from any other empty square.
+
+       The light one is Chrome's own mark, lifted at 64px out of the Google
+       Chrome Framework bundle, so it is the real thing rather than something
+       rescaled to resemble it. Chrome ships no dark counterpart, so the dark
+       one is that same mark with its white ring recoloured to Chrome's dark
+       surface - without it the ring is a bright halo on a dark tab strip.
+
+       One link, swapped at runtime by favicon.js, which says why `media` on
+       a second link cannot do this job in Chrome. The light file is the one
+       declared here so that the markup alone is still correct for a reader
+       in light mode. -->
+  <link rel="icon" type="image/png" href="chrome-logo.png">
+  <script src="favicon.js"></script>
 
   <link rel="stylesheet" href="newtab.css">
 </head>

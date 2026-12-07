@@ -1087,14 +1087,78 @@ async function main() {
     check('it declares an icon rather than leaving Chrome to pick one',
       icon.declared, JSON.stringify(icon));
     check('...and Chrome asks for that icon, not the extension\'s',
-      asked.some(u => u.endsWith('/features/cleantab/blank.png')) &&
+      asked.some(u => /\/features\/cleantab\/chrome-logo(-dark)?\.png$/.test(u)) &&
       !asked.some(u => /\/icons\/icon\d+\.png$/.test(u)),
       JSON.stringify(asked.filter(u => /\.png$/.test(u))));
     check('...which is a real PNG and not a 404 ntPage',
       icon.png === '137,80,78,71', JSON.stringify(icon));
-    check('...one transparent pixel, so the tab strip shows no logo',
-      icon.width === 1 && icon.height === 1 && icon.colourType === 6,
+    /* 64x64 with alpha. The size is the point: a collapsed vertical tab strip
+       identifies a tab by its favicon alone, so the icon has to survive being
+       the only thing there. This caught a transparent 1x1 that looked right
+       in horizontal tabs, where the title still named the tab. */
+    check('...the real Chrome logo, big enough to be the tab\'s only mark',
+      icon.width === 64 && icon.height === 64 && icon.colourType === 6,
       JSON.stringify(icon));
+
+    /* Two icons, one per scheme, chosen by favicon.js.
+
+       The obvious way to write this - two `<link>`s with `media`, and emulate
+       each scheme - was written first and passed while the feature was broken
+       in the browser. Two mistakes compounded. `emulateMediaFeatures` forces
+       the feature inside the renderer and changes which icons Chrome fetches,
+       so it cannot see Chrome's real link selection; and the dark assertion
+       used `includes`, which holds just as well when Chrome fetches BOTH
+       files and paints the light one. It did fetch both.
+
+       So this asks for the whole set and demands exactly one file, which is
+       the claim that was actually false. `--force-dark-mode` and a real page
+       load stand in for emulation. */
+    async function iconFetchedUnder(args) {
+      const b = await puppeteer.launch({
+        executablePath: CHROME, headless: !HEADFUL, enableExtensions: true,
+        args: ['--no-first-run', '--no-default-browser-check', ...args]
+      });
+      try {
+        const extId = await b.installExtension(ROOT);
+        for (let i = 0; i < 60; i++) {
+          if (b.targets().find(t => t.type() === 'service_worker' &&
+            t.url().includes(extId))) break;
+          await new Promise(r => setTimeout(r, 100));
+        }
+        const page = await b.newPage();
+        const got = [];
+        const session = await page.createCDPSession();
+        await session.send('Network.enable');
+        session.on('Network.requestWillBeSent', e => got.push(e.request.url));
+        await page.goto(
+          `chrome-extension://${extId}/features/cleantab/newtab.html`,
+          { waitUntil: 'load' });
+        await page.evaluate(() => new Promise(r => setTimeout(r, 900)));
+        const scheme = await page.evaluate(() =>
+          matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+        const href = await page.evaluate(() =>
+          document.querySelector('link[rel~="icon"]').getAttribute('href'));
+        return {
+          scheme, href,
+          fetched: [...new Set(got
+            .filter(u => /chrome-logo(-dark)?\.png$/.test(u))
+            .map(u => u.split('/').pop()))]
+        };
+      } finally { await b.close(); }
+    }
+
+    const darkRun = await iconFetchedUnder(['--force-dark-mode']);
+    check('a dark browser resolves the page to dark',
+      darkRun.scheme === 'dark', JSON.stringify(darkRun));
+    check('...and the icon link ends up on the dark-ring mark',
+      darkRun.href.endsWith('chrome-logo-dark.png'), JSON.stringify(darkRun));
+    /* The one that matters. Chrome ignores `media` on a favicon link, so the
+       broken version fetched the dark file AND the light one and painted the
+       light one. Anything but a single file here means that is back. */
+    check('...and Chrome fetches that file and no other',
+      darkRun.fetched.length === 1 &&
+      darkRun.fetched[0] === 'chrome-logo-dark.png',
+      JSON.stringify(darkRun));
 
     /* The upload is the whole feature. Driven through the ntPage's own file
        input, so the FileReader path a user takes is the one under test. */
@@ -1455,7 +1519,12 @@ async function main() {
       ['the settings page, on a dead link', `chrome-extension://${id}/options/options.html#xTheme`],
       ['the settings page, on the clean links page',
         `chrome-extension://${id}/options/options.html#cleanlinks`],
-      ['the popup', `chrome-extension://${id}/popup/popup.html`]
+      ['the popup', `chrome-extension://${id}/popup/popup.html`],
+      /* The page you see most, and until now the only extension surface this
+         sweep did not open. favicon.js runs here and nothing else watches it;
+         an error in it leaves the icon on whichever file the markup declared,
+         which looks exactly like the icon being wrong rather than broken. */
+      ['the new tab page', `chrome-extension://${id}/features/cleantab/newtab.html`]
     ];
 
     /* The worker runs the redirector, clean links and the blocklist, and
