@@ -1,6 +1,6 @@
 {
   "name": "utility-extension",
-  "version": "1.7.1",
+  "version": "1.8.0",
   "private": true,
   "description": "Personal Chrome extension. Loaded unpacked; node is only here for the end-to-end suite.",
   "scripts": {
